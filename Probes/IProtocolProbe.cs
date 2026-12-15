@@ -38,5 +38,31 @@ internal static class ProbeIo
         return await ReadExactAsync(stream, responseLength, cancellationToken);
     }
 
+    /// <summary>
+    /// Runs a read that follows a successful handshake. The protocol is already confirmed
+    /// then, so a timeout or dropped connection becomes a failure note instead of
+    /// downgrading the finding to OPEN (protected CPUs and gateways often do this).
+    /// </summary>
+    public static async Task<(T? Value, string? Failure)> TryAfterHandshakeAsync<T>(Func<Task<T>> read)
+        where T : class
+    {
+        try
+        {
+            return (await read(), null);
+        }
+        catch (OperationCanceledException)
+        {
+            return (null, "no reply before the probe timeout");
+        }
+        catch (EndOfStreamException)
+        {
+            return (null, "peer closed the connection");
+        }
+        catch (IOException ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
     public static string Hex(ReadOnlySpan<byte> bytes) => Convert.ToHexString(bytes[..Math.Min(bytes.Length, 16)]);
 }

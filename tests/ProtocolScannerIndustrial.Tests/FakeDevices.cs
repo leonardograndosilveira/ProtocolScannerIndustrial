@@ -144,6 +144,33 @@ public static class FakeDevices
         await stream.WriteAsync(reply, ct);
     }
 
+    /// <summary>MBAP header claiming length 2: unit + function code, no data byte.</summary>
+    public static async Task ModbusTruncatedAsync(Stream stream, CancellationToken ct)
+    {
+        var header = await ReadAsync(stream, 12, ct);
+        await stream.WriteAsync(new byte[] { header[0], header[1], 0, 0, 0, 2, header[6], 0x03 }, ct);
+    }
+
+    /// <summary>Accepts the SRTP init, then never answers a read.</summary>
+    public static async Task SrtpInitOnlyAsync(Stream stream, CancellationToken ct)
+    {
+        await ReadAsync(stream, 56, ct);
+        var reply = new byte[56];
+        reply[0] = 0x01;
+        await stream.WriteAsync(reply, ct);
+        await Task.Delay(Timeout.Infinite, ct);
+    }
+
+    /// <summary>Completes COTP and S7 setup, then hangs up on the SZL read (protected CPU).</summary>
+    public static async Task S7WithoutSzlAsync(Stream stream, CancellationToken ct)
+    {
+        await ReadTpktAsync(stream, ct);
+        await stream.WriteAsync(Convert.FromHexString("0300001611d00001001400c0010ac1020100c2020102"), ct);
+        await ReadTpktAsync(stream, ct);
+        await stream.WriteAsync(Convert.FromHexString("0300001b02f080320300000000000800000000f0000001000100f0"), ct);
+        await ReadTpktAsync(stream, ct);
+    }
+
     /// <summary>Some other service on the port: answers with HTTP and hangs up.</summary>
     public static async Task GarbageAsync(Stream stream, CancellationToken ct)
     {

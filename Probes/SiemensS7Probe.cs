@@ -43,10 +43,11 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
 
         var pduSize = (setup[25] << 8) | setup[26];
         var detail = $"S7comm setup OK (rack {request.S7Rack}, slot {request.S7Slot}, PDU {pduSize})";
-        var szl = await ExchangeTpktAsync(stream, ReadModuleIdentification, cancellationToken);
-        var orderNumber = ReadOrderNumber(szl);
+        var (szl, failure) = await ProbeIo.TryAfterHandshakeAsync(
+            () => ExchangeTpktAsync(stream, ReadModuleIdentification, cancellationToken));
+        var orderNumber = szl is null ? null : ReadOrderNumber(szl);
         return orderNumber is null
-            ? ProbeResult.Confirmed($"{detail}; SZL 0x0011 not readable")
+            ? ProbeResult.Confirmed($"{detail}; SZL 0x0011 not readable ({failure ?? "unexpected reply"})")
             : ProbeResult.Confirmed(detail, [new SignalReading("SZL 0x0011 order no.", orderNumber)]);
     }
 

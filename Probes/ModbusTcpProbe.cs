@@ -33,7 +33,7 @@ public sealed class ModbusTcpProbe(int port = 502) : IProtocolProbe
         var header = await ProbeIo.ExchangeAsync(stream, frame, 7, cancellationToken);
         var length = (header[4] << 8) | header[5];
         var isMbap = header[0] == TransactionHigh && header[1] == TransactionLow
-                     && header[2] == 0 && header[3] == 0 && length is >= 2 and <= 254;
+                     && header[2] == 0 && header[3] == 0 && length is >= 3 and <= 254; // unit + function + at least 1 byte
         if (!isMbap)
         {
             return ProbeResult.Unconfirmed($"Reply is not MBAP: {ProbeIo.Hex(header)}");

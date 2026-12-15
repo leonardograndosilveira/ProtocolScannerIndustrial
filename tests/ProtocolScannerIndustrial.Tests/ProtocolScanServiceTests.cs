@@ -80,6 +80,34 @@ public sealed class ProtocolScanServiceTests
         Assert.Equal("0x12345678", identity["Serial"]);
     }
 
+    [Fact]
+    public async Task Truncated_modbus_reply_is_open_and_does_not_abort_the_scan()
+    {
+        var finding = await ScanSingleAsync(p => new ModbusTcpProbe(p), FakeDevices.ModbusTruncatedAsync);
+
+        Assert.Equal(ScanStatus.Open, finding.Status);
+        Assert.Contains("not MBAP", finding.Detail);
+    }
+
+    [Fact]
+    public async Task Srtp_stays_confirmed_when_reads_go_unanswered_after_init()
+    {
+        var finding = await ScanSingleAsync(p => new GeSrtpProbe(p), FakeDevices.SrtpInitOnlyAsync);
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        Assert.Contains("%R10 read failed (no reply", finding.Detail);
+        Assert.Empty(finding.Signals);
+    }
+
+    [Fact]
+    public async Task S7_stays_confirmed_when_the_szl_read_is_dropped()
+    {
+        var finding = await ScanSingleAsync(p => new SiemensS7Probe(p), FakeDevices.S7WithoutSzlAsync);
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        Assert.Contains("SZL 0x0011 not readable (peer closed", finding.Detail);
+    }
+
     public static TheoryData<string> ProbeNames => ["modbus", "srtp", "s7", "enip"];
 
     private static IProtocolProbe ProbeNamed(string name, int port) => name switch

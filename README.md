@@ -5,13 +5,13 @@ A Blazor Server app that sweeps an IPv4 /24 range and, on every open port, speak
 | Protocol | Port | Probe | Signals read |
 |---|---|---|---|
 | Modbus/TCP | 502 | FC03 Read Holding Registers | `HR[n]` values (unit id, start address configurable) |
-| GE SRTP | 18245 | 56-byte init handshake, then READ_SYS_MEMORY | `%Rn` words (max 6, inline in the reply) |
-| Siemens S7 | 102 | COTP connect, S7 Setup Communication, SZL 0x0011 | CPU order number (rack/slot configurable) |
+| GE SRTP | 18245 | 56-byte init handshake, then one READ_SYS_MEMORY per word | `%Rn` words (max 6) |
+| Siemens S7 | 102 | COTP connect, S7 Setup Communication, SZL 0x0011 | CPU order number (one TSAP, built from rack/slot) |
 | EtherNet/IP | 44818 | ListIdentity | product name, vendor, device type, product code, revision, serial |
 
 Status per finding:
 
-- **CONFIRMED**: the peer answered the protocol correctly. A Modbus exception reply also counts.
+- **CONFIRMED**: the peer answered the protocol correctly. A Modbus exception reply also counts. If the handshake passes but the value read fails, the finding stays CONFIRMED and the detail says why.
 - **OPEN**: the port accepted the connection, but the protocol was not confirmed. The detail column says why (timeout, wrong framing, or the peer closed the connection).
 
 Profinet is not scanned. Its PNIO-CM endpoint (34964) is UDP and DCP is layer 2, so a TCP connect cannot confirm it. Serial links (MPI, RS-485, Modbus RTU) need an Ethernet gateway first.
@@ -28,6 +28,6 @@ dotnet run --urls http://127.0.0.1:5288
 dotnet test tests/ProtocolScannerIndustrial.Tests
 ```
 
-The tests start in-process fake devices on loopback. They also cover a wrong service on the port (HTTP), a silent peer (timeout) and a closed port. The Modbus, S7 and EtherNet/IP fakes were checked against nmap's `modbus-discover`, `s7-info` and `enip-info` scripts. The SRTP probe was checked against the `SimuladorSRTP` simulator; see `LEDGER.md`.
+The tests start in-process fake devices on loopback. They also cover a wrong service on the port (HTTP), a silent peer (timeout) and a closed port. The S7 and EtherNet/IP fakes were checked against nmap's `s7-info` and `enip-info` scripts. For Modbus, `modbus-discover` checked only the MBAP framing (with FC17); the FC03 read is checked against the project's own fake alone. The SRTP probe was checked against the `SimuladorSRTP` simulator; see `LEDGER.md`.
 
 Frame sources: SRTP from `Al.Ge.SRTP/uGESRTP.cs` (`msg_init`, `msg_base`), S7 and EtherNet/IP from nmap's `s7-info.nse` and `enip-info.nse`.
