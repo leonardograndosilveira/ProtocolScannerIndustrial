@@ -45,12 +45,11 @@
                     <input type="number" min="1" max="254" @bind="request.EndHost" />
                 </label>
                 <label>
-                    <span>Timeout (ms)</span>
-                    <input type="number" min="100" max="3000" @bind="request.ConnectTimeoutMs" />
-                </label>
-                <label>
-                    <span>Probe Timeout (ms)</span>
-                    <input type="number" min="200" max="10000" @bind="request.ProbeTimeoutMs" />
+                    <span>Connect / Probe Timeout (ms)</span>
+                    <span class="pair">
+                        <input type="number" min="100" max="3000" title="Connect timeout" @bind="request.ConnectTimeoutMs" />
+                        <input type="number" min="200" max="10000" title="Probe timeout" @bind="request.ProbeTimeoutMs" />
+                    </span>
                 </label>
                 <label>
                     <span>Signals per Device</span>
@@ -64,10 +63,14 @@
                     </span>
                 </label>
                 <label>
-                    <span>SRTP Start %R / S7 Slot</span>
+                    <span>SRTP Start %R</span>
+                    <input type="number" min="1" max="65535" @bind="request.SrtpStartRegister" />
+                </label>
+                <label>
+                    <span>S7 Rack / Slot</span>
                     <span class="pair">
-                        <input type="number" min="1" max="65535" @bind="request.SrtpStartRegister" />
-                        <input type="number" min="0" max="31" @bind="request.S7Slot" />
+                        <input type="number" min="0" max="7" title="S7 rack" @bind="request.S7Rack" />
+                        <input type="number" min="0" max="31" title="S7 slot" @bind="request.S7Slot" />
                     </span>
                 </label>
             </div>

@@ -17,11 +17,22 @@ public sealed class ProtocolScanServiceTests
         SrtpStartRegister = 10
     };
 
-    private static async Task<ScanFinding> ScanSingleAsync(Func<int, IProtocolProbe> probeFor, Func<Stream, CancellationToken, Task> device)
+    private static async Task<ScanFinding> ScanSingleAsync(
+        Func<int, IProtocolProbe> probeFor, Func<Stream, CancellationToken, Task> device, ScanRequest? overrides = null)
     {
         await using var server = new FakeTcpServer(device);
         var service = new ProtocolScanService([probeFor(server.Port)]);
-        var summary = await service.ScanAsync(Loopback, TestContext.Current.CancellationToken);
+        var request = Loopback;
+        if (overrides is not null)
+        {
+            request = new ScanRequest
+            {
+                BaseIp = Loopback.BaseIp, StartHost = 1, EndHost = 1, ProbeTimeoutMs = Loopback.ProbeTimeoutMs,
+                S7Rack = overrides.S7Rack, S7Slot = overrides.S7Slot
+            };
+        }
+
+        var summary = await service.ScanAsync(request, TestContext.Current.CancellationToken);
         return Assert.Single(summary.FlatFindings);
     }
 
@@ -77,6 +88,17 @@ public sealed class ProtocolScanServiceTests
             .ScanAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Contains("TSAP 0105: rack 0, slot 5", Assert.Single(summary.FlatFindings).Detail);
+    }
+
+    [Fact]
+    public async Task S7_builds_the_requested_tsap_from_rack_and_slot()
+    {
+        // TSAP low byte = rack * 32 + slot: rack 1, slot 2 -> 0x22.
+        var finding = await ScanSingleAsync(
+            p => new SiemensS7Probe(p), FakeDevices.S7Cpu(0x0122), new ScanRequest { S7Rack = 1, S7Slot = 2 });
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        Assert.Contains("TSAP 0122: rack 1, slot 2", finding.Detail);
     }
 
     [Fact]

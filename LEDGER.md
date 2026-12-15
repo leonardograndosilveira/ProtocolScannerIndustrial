@@ -1,5 +1,20 @@
 # LEDGER
 
+## 2026-12-15 — Rack field in UI; v0.1.0 release (Linux + Windows)
+
+- **UI:** S7 rack and slot are now a pair. Connect and probe timeouts share one field so the grid stays at 8 items. New test: rack 1, slot 2 gives TSAP 0122. `dotnet test tests/ProtocolScannerIndustrial.Tests` → 25 passed, 0 failed.
+- **Release v0.1.0:** self-contained builds, version 0.1.0 set in the csproj.
+  - `linux-x64` is a single file (`.tar.gz`, 39.2 MB).
+  - `win-x64` is unbundled (`.zip`, 43.4 MB).
+  - `SHA256SUMS.txt` is attached.
+- **Verified:**
+  - Linux build, run as Production: page and `_framework/blazor.server.js` return 200. A UI scan against SimuladorSRTP gave GE SRTP CONFIRMED.
+  - Windows unbundled build under Wine: same result, 1 protocol hit.
+- **Gotchas:**
+  - The Windows single-file `.exe` fails under Wine with CoreCLR 0x8007046C (mapped alignment). It probably works on real Windows, but that is unverified, so the unbundled build ships instead.
+  - The first Wine run created a default `~/.wine` prefix.
+  - Native Windows is not tested.
+
 ## 2026-12-15 — S7 TSAP fallback
 
 - **Change:** the S7 probe tries the requested rack/slot first, then TSAPs 0102, 0101, 0100, 0103 and 0200. Each attempt opens a new connection, through `IProbeConnection.ReopenAsync` (`TcpProbeConnection.cs`). The detail names the TSAP that answered, e.g. `TSAP 0103: rack 0, slot 3`.

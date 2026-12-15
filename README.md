@@ -6,7 +6,7 @@ A Blazor Server app that sweeps an IPv4 /24 range and, on every open port, speak
 |---|---|---|---|
 | Modbus/TCP | 502 | FC03 Read Holding Registers | `HR[n]` values (unit id, start address configurable) |
 | GE SRTP | 18245 | 56-byte init handshake, then one READ_SYS_MEMORY per word | `%Rn` words (max 6) |
-| Siemens S7 | 102 | COTP connect, S7 Setup Communication, SZL 0x0011 | CPU order number. Tries the requested rack/slot, then TSAPs 0102, 0101, 0100, 0103, 0200, each on a new connection |
+| Siemens S7 | 102 | COTP connect, S7 Setup Communication, SZL 0x0011 | CPU order number. Tries the rack/slot set in the UI, then TSAPs 0102, 0101, 0100, 0103, 0200, each on a new connection |
 | EtherNet/IP | 44818 | ListIdentity | product name, vendor, device type, product code, revision, serial |
 
 Status per finding:
@@ -16,11 +16,32 @@ Status per finding:
 
 Profinet is not scanned. Its PNIO-CM endpoint (34964) is UDP and DCP is layer 2, so a TCP connect cannot confirm it. Serial links (MPI, RS-485, Modbus RTU) need an Ethernet gateway first.
 
-## Run
+## Download and run
+
+Self-contained builds (no .NET install needed) are attached to each GitHub release.
+
+- **Linux x64:** extract `ProtocolScannerIndustrial-<version>-linux-x64.tar.gz`, then run `./ProtocolScannerIndustrial` inside the folder.
+- **Windows x64:** extract `ProtocolScannerIndustrial-<version>-win-x64.zip`, then run `ProtocolScannerIndustrial.exe` inside the folder.
+
+Open http://localhost:5000 in a browser. To use another address or port, pass `--urls`, e.g. `--urls http://0.0.0.0:8080` to reach it from another PC. The machine must be on the PLC's network.
+
+## Run from source
 
 ```bash
 dotnet run --urls http://127.0.0.1:5288
 ```
+
+## Build the release archives
+
+```bash
+dotnet publish ProtocolScannerIndustrial.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o dist/ProtocolScannerIndustrial-linux-x64
+```
+
+```bash
+dotnet publish ProtocolScannerIndustrial.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -o dist/ProtocolScannerIndustrial-win-x64
+```
+
+The Windows build is kept unbundled (a folder of DLLs) on purpose. The single-file `.exe` failed to start under Wine (CoreCLR 0x8007046C), and the unbundled build was the variant that could be verified.
 
 ## Test
 
