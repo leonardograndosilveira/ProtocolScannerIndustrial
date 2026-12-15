@@ -20,7 +20,7 @@
 
         <div class="status-card">
             <p class="small-title">UPLINK STATUS</p>
-            <p class="status-ip">@CurrentSubnet.0.0 :: ACTIVE</p>
+            <p class="status-ip">@(CurrentSubnet).0/24 :: ACTIVE</p>
         </div>
     </aside>
 
@@ -48,7 +48,34 @@
                     <span>Timeout (ms)</span>
                     <input type="number" min="100" max="3000" @bind="request.ConnectTimeoutMs" />
                 </label>
+                <label>
+                    <span>Probe Timeout (ms)</span>
+                    <input type="number" min="200" max="10000" @bind="request.ProbeTimeoutMs" />
+                </label>
+                <label>
+                    <span>Signals per Device</span>
+                    <input type="number" min="1" max="125" @bind="request.SignalCount" />
+                </label>
+                <label>
+                    <span>Modbus Unit / Start HR</span>
+                    <span class="pair">
+                        <input type="number" min="0" max="255" @bind="request.ModbusUnitId" />
+                        <input type="number" min="0" max="65535" @bind="request.ModbusStartRegister" />
+                    </span>
+                </label>
+                <label>
+                    <span>SRTP Start %R / S7 Slot</span>
+                    <span class="pair">
+                        <input type="number" min="1" max="65535" @bind="request.SrtpStartRegister" />
+                        <input type="number" min="0" max="31" @bind="request.S7Slot" />
+                    </span>
+                </label>
             </div>
+
+            @if (scanError is not null)
+            {
+                <p class="scan-error">@scanError</p>
+            }
 
             <button class="btn-primary" disabled="@isScanning" @onclick="RunScanAsync">
                 @if (isScanning)
@@ -76,8 +103,8 @@
                 <h3>@(summary?.ProtocolHits ?? 0)</h3>
             </article>
             <article class="metric-card">
-                <p>Latency Budget</p>
-                <h3>@request.ConnectTimeoutMs ms</h3>
+                <p>Open Ports</p>
+                <h3>@(summary?.OpenPorts ?? 0)</h3>
             </article>
         </section>
 
@@ -109,13 +136,15 @@
                             <th>Protocol</th>
                             <th>Status</th>
                             <th>Port</th>
+                            <th>Detail</th>
+                            <th>Signals</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (findings.Count == 0)
                         {
                             <tr>
-                                <td colspan="5" class="empty">No protocol signatures detected yet.</td>
+                                <td colspan="7" class="empty">No protocol signatures detected yet.</td>
                             </tr>
                         }
                         else
@@ -126,8 +155,15 @@
                                     <td>@finding.Timestamp</td>
                                     <td>@finding.IpAddress</td>
                                     <td>@finding.Protocol</td>
-                                    <td><span class="tag-open">@finding.Status</span></td>
+                                    <td><span class="@StatusClass(finding.Status)">@finding.Status</span></td>
                                     <td>@finding.Port</td>
+                                    <td>@finding.Detail</td>
+                                    <td>
+                                        @foreach (var signal in finding.Signals)
+                                        {
+                                            <div class="signal"><span class="muted">@signal.Address</span> @signal.Value</div>
+                                        }
+                                    </td>
                                 </tr>
                             }
                         }
@@ -144,6 +180,7 @@
     private ScanSummary? summary;
     private List<ScanFinding> findings = new();
     private bool isScanning;
+    private string? scanError;
 
     private string CurrentSubnet => request.BaseIp;
 
@@ -155,6 +192,7 @@
     private async Task RunScanAsync()
     {
         isScanning = true;
+        scanError = null;
         try
         {
             summary = await Scanner.ScanAsync(request);
@@ -162,11 +200,18 @@
                 .OrderByDescending(x => x.Timestamp)
                 .ToList();
         }
+        catch (ArgumentException ex)
+        {
+            scanError = ex.Message;
+        }
         finally
         {
             isScanning = false;
         }
     }
+
+    private static string StatusClass(string status) =>
+        status == ScanStatus.Confirmed ? "tag-open" : "tag-unconfirmed";
 
     private static double ComputeHealth(ScanSummary data)
     {

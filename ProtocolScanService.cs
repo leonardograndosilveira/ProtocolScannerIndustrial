@@ -1,120 +1,141 @@
+using System.Net;
 using System.Net.Sockets;
+using ProtocolScannerIndustrial.Probes;
 
 namespace ProtocolScannerIndustrial;
 
-public sealed class ProtocolScanService
+/// <summary>
+/// Connects to each host/port and lets the matching probe confirm the protocol and read
+/// signals. An open port whose probe fails is still reported, as OPEN, with the reason.
+/// </summary>
+public sealed class ProtocolScanService(IEnumerable<IProtocolProbe> probes)
 {
-    private static readonly IReadOnlyList<ProtocolTarget> Targets =
-    [
-        new ProtocolTarget
-        {
-            Name = "Modbus/TCP",
-            Port = 502,
-            Tag = "MODBUS",
-            Description = "Industrial register protocol over TCP"
-        },
-        new ProtocolTarget
-        {
-            Name = "GE SRTP",
-            Port = 18245,
-            Tag = "SRTP",
-            Description = "GE Fanuc SRTP endpoint"
-        },
-        new ProtocolTarget
-        {
-            Name = "Siemens S7",
-            Port = 102,
-            Tag = "S7",
-            Description = "S7comm over ISO-on-TCP"
-        },
-        new ProtocolTarget
-        {
-            Name = "Profinet DCP/RPC",
-            Port = 34964,
-            Tag = "PROFINET",
-            Description = "Profinet diagnostics and management"
-        },
-        new ProtocolTarget
-        {
-            Name = "TCP/IP Generic",
-            Port = 44818,
-            Tag = "TCP/IP",
-            Description = "EtherNet/IP common industrial endpoint"
-        }
-    ];
+    // Bounded fan-out: a /24 sweep stays fast without flooding a plant network.
+    private const int MaxParallelHosts = 16;
 
-    public IReadOnlyList<ProtocolTarget> GetTargets() => Targets;
+    private readonly IReadOnlyList<IProtocolProbe> _probes = probes.ToList();
+
+    public IReadOnlyList<ProtocolTarget> GetTargets() => _probes.Select(p => p.Target).ToList();
 
     public async Task<ScanSummary> ScanAsync(ScanRequest request, CancellationToken cancellationToken = default)
     {
-        var safeStart = Math.Clamp(request.StartHost, 1, 254);
-        var safeEnd = Math.Clamp(request.EndHost, safeStart, 254);
-        var timeout = Math.Clamp(request.ConnectTimeoutMs, 100, 3000);
+        var baseIp = ValidateBaseIp(request.BaseIp);
+        var first = Math.Clamp(request.StartHost, 1, 254);
+        var last = Math.Clamp(request.EndHost, first, 254);
+        var connectTimeout = Math.Clamp(request.ConnectTimeoutMs, 100, 3000);
+        var probeTimeout = Math.Clamp(request.ProbeTimeoutMs, 200, 10000);
 
         var started = DateTime.UtcNow;
-        var hostResults = new List<HostScanResult>();
-
-        for (var host = safeStart; host <= safeEnd; host++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var ip = $"{request.BaseIp}.{host}";
-            var hostFindings = new List<ScanFinding>();
-            var reachable = false;
-
-            foreach (var target in Targets)
-            {
-                var isOpen = await TryConnectAsync(ip, target.Port, timeout, cancellationToken);
-                if (isOpen)
-                {
-                    reachable = true;
-                    hostFindings.Add(new ScanFinding
-                    {
-                        Timestamp = DateTime.Now.ToString("HH:mm:ss.ff"),
-                        IpAddress = ip,
-                        Protocol = target.Name,
-                        Port = target.Port,
-                        Status = "OPEN",
-                        Detail = target.Description
-                    });
-                }
-            }
-
-            hostResults.Add(new HostScanResult
-            {
-                IpAddress = ip,
-                IsReachable = reachable,
-                Findings = hostFindings
-            });
-        }
+        var hostResults = new HostScanResult[last - first + 1];
+        var options = new ParallelOptions { MaxDegreeOfParallelism = MaxParallelHosts, CancellationToken = cancellationToken };
+        await Parallel.ForEachAsync(Enumerable.Range(0, hostResults.Length), options, async (index, token) =>
+            hostResults[index] = await ScanHostAsync($"{baseIp}.{first + index}", request, connectTimeout, probeTimeout, token));
 
         var flat = hostResults.SelectMany(h => h.Findings).ToList();
-        var finished = DateTime.UtcNow;
-
         return new ScanSummary
         {
             StartedAtUtc = started,
-            FinishedAtUtc = finished,
-            HostsScanned = hostResults.Count,
+            FinishedAtUtc = DateTime.UtcNow,
+            HostsScanned = hostResults.Length,
             HostsReachable = hostResults.Count(h => h.IsReachable),
-            ProtocolHits = flat.Count,
+            ProtocolHits = flat.Count(f => f.Status == ScanStatus.Confirmed),
+            OpenPorts = flat.Count,
             HostResults = hostResults,
             FlatFindings = flat
         };
     }
 
-    private static async Task<bool> TryConnectAsync(string ip, int port, int timeoutMs, CancellationToken cancellationToken)
+    private static string ValidateBaseIp(string baseIp)
     {
+        var trimmed = baseIp.Trim().TrimEnd('.');
+        var isThreeOctets = trimmed.Split('.').Length == 3 && IPAddress.TryParse($"{trimmed}.1", out _);
+        if (!isThreeOctets)
+        {
+            throw new ArgumentException($"Base IP '{baseIp}' is invalid, expected three octets such as 192.168.1");
+        }
+
+        return trimmed;
+    }
+
+    private async Task<HostScanResult> ScanHostAsync(
+        string ip, ScanRequest request, int connectTimeout, int probeTimeout, CancellationToken cancellationToken)
+    {
+        var findings = new List<ScanFinding>();
+        foreach (var probe in _probes)
+        {
+            var finding = await ProbeTargetAsync(ip, probe, request, connectTimeout, probeTimeout, cancellationToken);
+            if (finding is not null)
+            {
+                findings.Add(finding);
+            }
+        }
+
+        return new HostScanResult { IpAddress = ip, IsReachable = findings.Count > 0, Findings = findings };
+    }
+
+    private static async Task<ScanFinding?> ProbeTargetAsync(
+        string ip, IProtocolProbe probe, ScanRequest request, int connectTimeout, int probeTimeout,
+        CancellationToken cancellationToken)
+    {
+        using var client = new TcpClient();
+        if (!await TryConnectAsync(client, ip, probe.Target.Port, connectTimeout, cancellationToken))
+        {
+            return null;
+        }
+
+        var result = await RunProbeAsync(probe, client.GetStream(), request, probeTimeout, cancellationToken);
+        return new ScanFinding
+        {
+            Timestamp = DateTime.Now.ToString("HH:mm:ss.ff"),
+            IpAddress = ip,
+            Protocol = probe.Target.Name,
+            Port = probe.Target.Port,
+            Status = result.IsConfirmed ? ScanStatus.Confirmed : ScanStatus.Open,
+            Detail = result.Detail,
+            Signals = result.Signals
+        };
+    }
+
+    private static async Task<bool> TryConnectAsync(
+        TcpClient client, string ip, int port, int timeoutMs, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(timeoutMs);
         try
         {
-            using var client = new TcpClient();
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            linked.CancelAfter(timeoutMs);
             await client.ConnectAsync(ip, port, linked.Token);
             return client.Connected;
         }
-        catch
+        catch (SocketException)
         {
-            return false;
+            return false; // refused or unreachable: nothing listens there
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false; // connect timeout: filtered or no host
+        }
+    }
+
+    private static async Task<ProbeResult> RunProbeAsync(
+        IProtocolProbe probe, Stream stream, ScanRequest request, int timeoutMs, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(timeoutMs);
+        try
+        {
+            return await probe.ProbeAsync(stream, request, linked.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return ProbeResult.Unconfirmed($"No {probe.Target.Tag} reply within {timeoutMs} ms");
+        }
+        catch (EndOfStreamException)
+        {
+            return ProbeResult.Unconfirmed($"Peer closed the connection before a full {probe.Target.Tag} reply");
+        }
+        catch (IOException ex)
+        {
+            return ProbeResult.Unconfirmed($"I/O error during {probe.Target.Tag} probe: {ex.Message}");
         }
     }
 }

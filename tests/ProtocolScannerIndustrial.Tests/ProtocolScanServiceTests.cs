@@ -1,0 +1,144 @@
+using System.Diagnostics;
+using ProtocolScannerIndustrial.Probes;
+using Xunit;
+
+namespace ProtocolScannerIndustrial.Tests;
+
+public sealed class ProtocolScanServiceTests
+{
+    private static readonly ScanRequest Loopback = new()
+    {
+        BaseIp = "127.0.0",
+        StartHost = 1,
+        EndHost = 1,
+        ProbeTimeoutMs = 800,
+        SignalCount = 3,
+        ModbusStartRegister = 5,
+        SrtpStartRegister = 10
+    };
+
+    private static async Task<ScanFinding> ScanSingleAsync(Func<int, IProtocolProbe> probeFor, Func<Stream, CancellationToken, Task> device)
+    {
+        await using var server = new FakeTcpServer(device);
+        var service = new ProtocolScanService([probeFor(server.Port)]);
+        var summary = await service.ScanAsync(Loopback, TestContext.Current.CancellationToken);
+        return Assert.Single(summary.FlatFindings);
+    }
+
+    private static string[] Values(ScanFinding finding) => finding.Signals.Select(s => s.Value).ToArray();
+
+    [Fact]
+    public async Task Modbus_device_is_confirmed_and_holding_registers_are_read()
+    {
+        var finding = await ScanSingleAsync(p => new ModbusTcpProbe(p), FakeDevices.ModbusAsync);
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        Assert.Equal(["HR[5]", "HR[6]", "HR[7]"], finding.Signals.Select(s => s.Address));
+        Assert.Equal(["50", "60", "70"], Values(finding));
+    }
+
+    [Fact]
+    public async Task Modbus_exception_reply_still_confirms_the_protocol()
+    {
+        var finding = await ScanSingleAsync(p => new ModbusTcpProbe(p), FakeDevices.ModbusExceptionAsync);
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        Assert.Contains("exception 0x02", finding.Detail);
+        Assert.Empty(finding.Signals);
+    }
+
+    [Fact]
+    public async Task Srtp_device_is_confirmed_and_r_registers_are_read()
+    {
+        var finding = await ScanSingleAsync(p => new GeSrtpProbe(p), FakeDevices.SrtpAsync);
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        Assert.Equal(["%R10", "%R11", "%R12"], finding.Signals.Select(s => s.Address));
+        Assert.Equal(["1010", "1011", "1012"], Values(finding));
+    }
+
+    [Fact]
+    public async Task S7_device_is_confirmed_with_pdu_size_and_order_number()
+    {
+        var finding = await ScanSingleAsync(p => new SiemensS7Probe(p), FakeDevices.S7Async);
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        Assert.Contains("PDU 240", finding.Detail);
+        Assert.Equal([FakeDevices.S7OrderNumber], Values(finding));
+    }
+
+    [Fact]
+    public async Task EtherNetIp_device_is_confirmed_with_identity()
+    {
+        var finding = await ScanSingleAsync(p => new EtherNetIpProbe(p), FakeDevices.EtherNetIpAsync);
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        var identity = finding.Signals.ToDictionary(s => s.Address, s => s.Value);
+        Assert.Equal(FakeDevices.EnipProductName, identity["Product name"]);
+        Assert.Equal("1", identity["Vendor ID"]);
+        Assert.Equal("20.11", identity["Revision"]);
+        Assert.Equal("0x12345678", identity["Serial"]);
+    }
+
+    public static TheoryData<string> ProbeNames => ["modbus", "srtp", "s7", "enip"];
+
+    private static IProtocolProbe ProbeNamed(string name, int port) => name switch
+    {
+        "modbus" => new ModbusTcpProbe(port),
+        "srtp" => new GeSrtpProbe(port),
+        "s7" => new SiemensS7Probe(port),
+        "enip" => new EtherNetIpProbe(port),
+        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "unknown probe")
+    };
+
+    [Theory]
+    [MemberData(nameof(ProbeNames))]
+    public async Task Other_service_on_the_port_is_open_but_not_confirmed(string probe)
+    {
+        var finding = await ScanSingleAsync(p => ProbeNamed(probe, p), FakeDevices.GarbageAsync);
+
+        Assert.Equal(ScanStatus.Open, finding.Status);
+        Assert.Empty(finding.Signals);
+    }
+
+    [Theory]
+    [MemberData(nameof(ProbeNames))]
+    public async Task Silent_peer_times_out_as_open_within_the_probe_budget(string probe)
+    {
+        var clock = Stopwatch.StartNew();
+        var finding = await ScanSingleAsync(p => ProbeNamed(probe, p), FakeDevices.SilentAsync);
+
+        Assert.Equal(ScanStatus.Open, finding.Status);
+        Assert.Contains("within 800 ms", finding.Detail);
+        Assert.True(clock.ElapsedMilliseconds < 3000, $"took {clock.ElapsedMilliseconds} ms, expected < 3000");
+    }
+
+    [Fact]
+    public async Task Closed_port_produces_no_finding()
+    {
+        int port;
+        await using (var server = new FakeTcpServer(FakeDevices.SilentAsync))
+        {
+            port = server.Port;
+        }
+
+        var summary = await new ProtocolScanService([new ModbusTcpProbe(port)])
+            .ScanAsync(Loopback, TestContext.Current.CancellationToken);
+
+        Assert.Empty(summary.FlatFindings);
+        Assert.Equal(0, summary.HostsReachable);
+    }
+
+    [Theory]
+    [InlineData("192.168")]
+    [InlineData("10.0.0.5")]
+    [InlineData("abc.def.ghi")]
+    public async Task Invalid_base_ip_fails_with_context(string baseIp)
+    {
+        var service = new ProtocolScanService([new ModbusTcpProbe()]);
+        var request = new ScanRequest { BaseIp = baseIp };
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => service.ScanAsync(request, TestContext.Current.CancellationToken));
+        Assert.Contains($"'{baseIp}'", error.Message);
+    }
+}
