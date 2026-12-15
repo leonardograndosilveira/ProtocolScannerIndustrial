@@ -1,5 +1,11 @@
 # LEDGER
 
+## 2026-12-15 — Install one-liner: map x86_64 too
+
+- **Bug:** run on an x64 Ubuntu PC, the one-liner fetched `linux-x86_64.tar.gz` and got 404, because `uname -m` x86_64 was not mapped.
+- **Fix:** added `s/x86_64/x64/` to the sed. The README and v0.1.1 release notes are updated.
+- **Verified:** `curl -sIL` on the release URL gives 200 for x86_64→x64, aarch64→arm64 and armv7l→arm.
+
 ## 2026-12-15 — Raspberry Pi (ARM) builds added to v0.1.1
 
 - **Why:** v0.1.1 shipped x64 only, so it can't run on a Pi. Built `linux-arm64` and `linux-arm` from tag v0.1.1 (temporary worktree, now removed), as self-contained single files with `InvariantGlobalization=true` so `libicu` is not needed.

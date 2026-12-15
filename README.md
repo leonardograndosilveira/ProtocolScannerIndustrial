@@ -22,10 +22,10 @@ Self-contained builds (no .NET install needed) are attached to each GitHub relea
 
 - **Linux x64:** extract `ProtocolScannerIndustrial-<version>-linux-x64.tar.gz`, then run `./ProtocolScannerIndustrial` inside the folder.
 - **Windows x64:** extract `ProtocolScannerIndustrial-<version>-win-x64.zip`, then run `ProtocolScannerIndustrial.exe` inside the folder.
-- **Raspberry Pi / ARM Linux:** use `linux-arm64` (64-bit OS) or `linux-arm` (32-bit, armv7). armv6 boards (Pi Zero/1) are not supported by .NET 8. Install and start over SSH in one line:
+- **Raspberry Pi / ARM Linux:** use `linux-arm64` (64-bit OS) or `linux-arm` (32-bit, armv7). armv6 boards (Pi Zero/1) are not supported by .NET 8. The one-line install below picks the right build on x64 PCs and Pis alike:
 
 ```bash
-A=$(uname -m | sed 's/aarch64/arm64/;s/armv7l/arm/') && mkdir -p ~/ProtocolScannerIndustrial && curl -fL "https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/download/v0.1.1/ProtocolScannerIndustrial-0.1.1-linux-$A.tar.gz" | tar -xz -C ~/ProtocolScannerIndustrial && ~/ProtocolScannerIndustrial/ProtocolScannerIndustrial-linux-$A/ProtocolScannerIndustrial --urls http://0.0.0.0:5000 --no-browser
+A=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/;s/armv7l/arm/') && mkdir -p ~/ProtocolScannerIndustrial && curl -fL "https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/download/v0.1.1/ProtocolScannerIndustrial-0.1.1-linux-$A.tar.gz" | tar -xz -C ~/ProtocolScannerIndustrial && ~/ProtocolScannerIndustrial/ProtocolScannerIndustrial-linux-$A/ProtocolScannerIndustrial --urls http://0.0.0.0:5000 --no-browser
 ```
 
 On start it prints its address and opens your default browser at http://localhost:5000.
