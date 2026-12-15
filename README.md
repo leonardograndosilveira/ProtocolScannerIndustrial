@@ -23,7 +23,14 @@ Self-contained builds (no .NET install needed) are attached to each GitHub relea
 - **Linux x64:** extract `ProtocolScannerIndustrial-<version>-linux-x64.tar.gz`, then run `./ProtocolScannerIndustrial` inside the folder.
 - **Windows x64:** extract `ProtocolScannerIndustrial-<version>-win-x64.zip`, then run `ProtocolScannerIndustrial.exe` inside the folder.
 
-Open http://localhost:5000 in a browser. To use another address or port, pass `--urls`, e.g. `--urls http://0.0.0.0:8080` to reach it from another PC. The machine must be on the PLC's network.
+On start it prints its address and opens your default browser at http://localhost:5000.
+
+- It has no window of its own: closing the browser leaves it running. Stop it with Ctrl+C in its terminal, or end the process.
+- Starting it again while it is running just opens the running copy.
+- `--urls` sets another address or port, e.g. `--urls http://0.0.0.0:8080` to reach it from another PC.
+- `--no-browser` skips opening the browser, for headless use.
+
+The machine must be on the PLC's network.
 
 ## Run from source
 

@@ -1,5 +1,21 @@
 # LEDGER
 
+## 2026-12-15 — v0.1.1: packaged app now shows that it is running
+
+- **Report:** "Linux build not running". The downloaded v0.1.0 was running: pid listening on localhost:5000 and serving 200. It just gave no sign of it, being a headless web server that never opened a browser.
+- **Bugs found while reproducing:**
+  - A second launch died on "address already in use" with nothing visible.
+  - Started from another folder (`~`), v0.1.0 hung and never served. The content root became `~`, and .NET set up recursive file watching of the home tree.
+- **Fix (`AppLauncher.cs`, `Program.cs`):**
+  - Content root is pinned to the executable's folder when `wwwroot` is next to it.
+  - On start it prints the URL and opens the default browser. Skipped with `--no-browser`, or on Linux when there is no DISPLAY/WAYLAND_DISPLAY.
+  - If the port is busy, it opens the running copy and exits 0.
+- **Verified:**
+  - `dotnet test tests/ProtocolScannerIndustrial.Tests` → 32 passed, 0 failed.
+  - 0.1.1 Linux started from `~` serves the CSS in 1 s. The second launch prints the friendly message, exit 0. xdg-open ran without error.
+  - 0.1.1 Windows under Wine, started from another folder: content root is the exe folder, CSS 200.
+- **Release:** v0.1.1 on GitHub. Kestrel still logs its own bind-failure stack trace above the friendly message.
+
 ## 2026-12-15 — Rack field in UI; v0.1.0 release (Linux + Windows)
 
 - **UI:** S7 rack and slot are now a pair. Connect and probe timeouts share one field so the grid stays at 8 items. New test: rack 1, slot 2 gives TSAP 0122. `dotnet test tests/ProtocolScannerIndustrial.Tests` → 25 passed, 0 failed.

@@ -1,7 +1,15 @@
 using ProtocolScannerIndustrial;
 using ProtocolScannerIndustrial.Probes;
 
-var builder = WebApplication.CreateBuilder(args);
+var openBrowser = !args.Contains(AppLauncher.NoBrowserFlag);
+// A packaged build keeps wwwroot next to the executable; pin the content root there so
+// launching from another folder (file manager, shortcut) still finds it.
+var packagedRoot = Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot")) ? AppContext.BaseDirectory : null;
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args.Where(a => a != AppLauncher.NoBrowserFlag).ToArray(),
+    ContentRootPath = packagedRoot
+});
 
 builder.Services.AddRazorPages();
 builder.Services.AddServerSideBlazor();
@@ -34,4 +42,27 @@ app.MapBlazorHub();
 app.MapRazorPages();
 app.MapFallbackToPage("/_Host");
 
-app.Run();
+var browserUrl = AppLauncher.BrowserUrl(app.Configuration["urls"]);
+try
+{
+    await app.StartAsync();
+}
+catch (IOException ex) when (ex.InnerException is Microsoft.AspNetCore.Connections.AddressInUseException)
+{
+    // Usually a second double-click: the first instance is still running there.
+    Console.WriteLine($"{browserUrl} is already in use, most likely by a running ProtocolScannerIndustrial. Opening it.");
+    if (openBrowser && AppLauncher.HasDesktop())
+    {
+        AppLauncher.OpenBrowser(browserUrl);
+    }
+
+    return;
+}
+
+Console.WriteLine($"ProtocolScannerIndustrial is running at {browserUrl} (Ctrl+C to stop).");
+if (openBrowser && AppLauncher.HasDesktop())
+{
+    AppLauncher.OpenBrowser(browserUrl);
+}
+
+await app.WaitForShutdownAsync();
