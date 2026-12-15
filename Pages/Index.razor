@@ -1,0 +1,180 @@
+@page "/"
+@inject ProtocolScanService Scanner
+
+<div class="ko-shell">
+    <aside class="ko-sidebar">
+        <div class="brand">
+            <div class="brand-icon">terminal</div>
+            <div>
+                <p class="brand-top">KINETIC_OBSERVATORY</p>
+                <h1>SYSTEM CORE</h1>
+            </div>
+        </div>
+
+        <nav>
+            <a class="nav-item active">dashboard</a>
+            <a class="nav-item">scanner</a>
+            <a class="nav-item">protocols</a>
+            <a class="nav-item">history</a>
+        </nav>
+
+        <div class="status-card">
+            <p class="small-title">UPLINK STATUS</p>
+            <p class="status-ip">@CurrentSubnet.0.0 :: ACTIVE</p>
+        </div>
+    </aside>
+
+    <main class="ko-main">
+        <section class="scan-control glass-panel">
+            <div>
+                <p class="small-title">PROTOCOL_IDENTIFIER</p>
+                <h2>Initialize deep packet inspection across network nodes.</h2>
+            </div>
+
+            <div class="scan-grid">
+                <label>
+                    <span>IPv4 Base</span>
+                    <input @bind="request.BaseIp" placeholder="192.168.1" />
+                </label>
+                <label>
+                    <span>Host Start</span>
+                    <input type="number" min="1" max="254" @bind="request.StartHost" />
+                </label>
+                <label>
+                    <span>Host End</span>
+                    <input type="number" min="1" max="254" @bind="request.EndHost" />
+                </label>
+                <label>
+                    <span>Timeout (ms)</span>
+                    <input type="number" min="100" max="3000" @bind="request.ConnectTimeoutMs" />
+                </label>
+            </div>
+
+            <button class="btn-primary" disabled="@isScanning" @onclick="RunScanAsync">
+                @if (isScanning)
+                {
+                    <span>Scanning...</span>
+                }
+                else
+                {
+                    <span>Start Scan</span>
+                }
+            </button>
+        </section>
+
+        <section class="telemetry-row">
+            <article class="metric-card">
+                <p>Connection Health</p>
+                <h3>@(summary is null ? "--" : $"{ComputeHealth(summary):F2}%")</h3>
+            </article>
+            <article class="metric-card">
+                <p>Hosts Scanned</p>
+                <h3>@(summary?.HostsScanned ?? 0)</h3>
+            </article>
+            <article class="metric-card">
+                <p>Protocol Hits</p>
+                <h3>@(summary?.ProtocolHits ?? 0)</h3>
+            </article>
+            <article class="metric-card">
+                <p>Latency Budget</p>
+                <h3>@request.ConnectTimeoutMs ms</h3>
+            </article>
+        </section>
+
+        <section class="quick-tests glass-panel">
+            <p class="small-title">Quick Tests</p>
+            <ul>
+                @foreach (var target in targets)
+                {
+                    <li>
+                        <span>@target.Name</span>
+                        <span class="muted">:@target.Port</span>
+                    </li>
+                }
+            </ul>
+        </section>
+
+        <section class="log-table glass-panel">
+            <div class="log-header">
+                <p class="small-title">OBSERVATION_LOGS</p>
+                <span>AUTO_REFRESH: ON</span>
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>Source</th>
+                            <th>Protocol</th>
+                            <th>Status</th>
+                            <th>Port</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (findings.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="5" class="empty">No protocol signatures detected yet.</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var finding in findings.Take(80))
+                            {
+                                <tr>
+                                    <td>@finding.Timestamp</td>
+                                    <td>@finding.IpAddress</td>
+                                    <td>@finding.Protocol</td>
+                                    <td><span class="tag-open">@finding.Status</span></td>
+                                    <td>@finding.Port</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</div>
+
+@code {
+    private readonly ScanRequest request = new();
+    private IReadOnlyList<ProtocolTarget> targets = [];
+    private ScanSummary? summary;
+    private List<ScanFinding> findings = new();
+    private bool isScanning;
+
+    private string CurrentSubnet => request.BaseIp;
+
+    protected override void OnInitialized()
+    {
+        targets = Scanner.GetTargets();
+    }
+
+    private async Task RunScanAsync()
+    {
+        isScanning = true;
+        try
+        {
+            summary = await Scanner.ScanAsync(request);
+            findings = summary.FlatFindings
+                .OrderByDescending(x => x.Timestamp)
+                .ToList();
+        }
+        finally
+        {
+            isScanning = false;
+        }
+    }
+
+    private static double ComputeHealth(ScanSummary data)
+    {
+        if (data.HostsScanned == 0)
+        {
+            return 0;
+        }
+
+        return (double)data.HostsReachable / data.HostsScanned * 100.0;
+    }
+}
