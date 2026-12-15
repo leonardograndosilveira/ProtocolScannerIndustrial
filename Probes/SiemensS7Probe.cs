@@ -16,8 +16,8 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
     // Destination TSAPs tried after the requested one, high byte 0x01 = PG connection,
     // low byte = rack * 32 + slot:
     //  0x0102 S7-300/400 CPU in slot 2; 0x0101/0x0100 S7-1200/1500 and ET200 CPUs;
-    //  0x0103 slot 3, which IBH Link MPI gateways map to MPI address 3 (Polivinil M09,
-    //  unverified); 0x0200 the OP-connection fallback nmap's s7-info uses.
+    //  0x0103 slot 3, for MPI-to-Ethernet gateways that map the PLC's MPI address into the
+    //  slot field (unverified); 0x0200 the OP-connection fallback nmap's s7-info uses.
     private static readonly ushort[] FallbackTsaps = [0x0102, 0x0101, 0x0100, 0x0103, 0x0200];
 
     private static readonly byte[] SetupCommunication =

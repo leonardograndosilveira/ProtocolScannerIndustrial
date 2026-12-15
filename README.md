@@ -59,3 +59,7 @@ dotnet test tests/ProtocolScannerIndustrial.Tests
 The tests start in-process fake devices on loopback. They also cover a wrong service on the port (HTTP), a silent peer (timeout) and a closed port. The S7 and EtherNet/IP fakes were checked against nmap's `s7-info` and `enip-info` scripts. For Modbus, `modbus-discover` checked only the MBAP framing (with FC17); the FC03 read is checked against the project's own fake alone. The SRTP probe was checked against the `SimuladorSRTP` simulator; see `LEDGER.md`.
 
 Frame sources: SRTP from `Al.Ge.SRTP/uGESRTP.cs` (`msg_init`, `msg_base`), S7 and EtherNet/IP from nmap's `s7-info.nse` and `enip-info.nse`.
+
+## License
+
+MIT, see `LICENSE`.

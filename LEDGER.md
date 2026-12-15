@@ -1,5 +1,13 @@
 # LEDGER
 
+## 2026-12-15 — Repo made public: MIT license, customer data scrubbed
+
+- **Audit:** tracked files, every commit, commit messages, tags and release notes were checked. No secrets or keys found.
+- **Customer data found:** client, machine and gateway IP references in `LEDGER.md` and an S7 probe comment, plus one commit message. They are scrubbed from HEAD and replaced with a generic "MPI-to-Ethernet gateway".
+- **Still in history:** older commits and both release tags still contain them. Removing that needs a history rewrite and force-push (pending the owner's decision).
+- **Not in the binaries:** release notes and archives are clean, since comments and LEDGER do not ship.
+- **License:** MIT (`LICENSE`).
+
 ## 2026-12-15 — v0.1.1: packaged app now shows that it is running
 
 - **Report:** "Linux build not running". The downloaded v0.1.0 was running: pid listening on localhost:5000 and serving 200. It just gave no sign of it, being a headless web server that never opened a browser.
@@ -34,7 +42,7 @@
 ## 2026-12-15 — S7 TSAP fallback
 
 - **Change:** the S7 probe tries the requested rack/slot first, then TSAPs 0102, 0101, 0100, 0103 and 0200. Each attempt opens a new connection, through `IProbeConnection.ReopenAsync` (`TcpProbeConnection.cs`). The detail names the TSAP that answered, e.g. `TSAP 0103: rack 0, slot 3`.
-- **Why:** Polivinil M09 sits behind an IBH/Hilscher MPI gateway, and the PLC's MPI address 3 probably maps to slot 3 (unverified). With the fallback, a scan at the default slot 2 still finds it.
+- **Why:** behind an MPI-to-Ethernet gateway, a PLC at MPI address 3 probably maps to slot 3 (unverified). With the fallback, a scan at the default slot 2 still finds it.
 - **Tests:** `dotnet test tests/ProtocolScannerIndustrial.Tests` → 24 passed, 0 failed. New cases:
   - Requested slot is tried first.
   - Slot 3 is found after slot 2 gets a disconnect reply.
@@ -57,4 +65,4 @@
   - `modbus-discover` only exercised the Modbus fake's MBAP framing (FC17). The FC03 read is checked against the project's own fake alone.
   - `SimuladorSRTP` (built from a scratch copy without `AlGeSRTPProtocol.cs`, because it needs a missing `Al.Util` assembly): wrote 111/222/-333/4444 into %R6001–6004. The service and the UI both reported GE SRTP CONFIRMED with those values.
 - **Not verified:** Modbus, S7 and EtherNet/IP against real hardware or an independent server (S7Simulator's `Program.cs` is empty; pymodbus is not installed).
-- **Related:** Polivinil M09 (rotovia) uses MPI serial. The scanner helps only after the IBH/Hilscher MPI gateway is installed: S7 probe at 192.168.1.15, slot = PLC MPI address 3. That slot mapping is unverified.
+- **Related:** PLCs on MPI serial are reachable only through an MPI-to-Ethernet gateway; scan the gateway's IP with the S7 probe, slot = PLC MPI address (unverified).
