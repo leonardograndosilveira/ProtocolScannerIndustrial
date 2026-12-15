@@ -3,7 +3,8 @@ namespace ProtocolScannerIndustrial.Probes;
 /// <summary>
 /// Siemens S7comm over ISO-on-TCP: COTP connect, S7 Setup Communication, then a read of
 /// SZL 0x0011 (module identification) for the CPU order number. Frames match nmap's
-/// s7-info.nse; only the destination TSAP is built from the requested rack/slot.
+/// s7-info.nse. The requested rack/slot is tried first, then common TSAPs, each on a
+/// fresh connection because a CPU drops the connection after refusing a TSAP.
 /// </summary>
 public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
 {
@@ -11,6 +12,13 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
     private const byte S7ProtocolId = 0x32;
     // Module order number (MLFB) starts at this offset of the SZL 0x0011 reply, 20 chars.
     private const int OrderNumberOffset = 43;
+
+    // Destination TSAPs tried after the requested one, high byte 0x01 = PG connection,
+    // low byte = rack * 32 + slot:
+    //  0x0102 S7-300/400 CPU in slot 2; 0x0101/0x0100 S7-1200/1500 and ET200 CPUs;
+    //  0x0103 slot 3, which IBH Link MPI gateways map to MPI address 3 (Polivinil M09,
+    //  unverified); 0x0200 the OP-connection fallback nmap's s7-info uses.
+    private static readonly ushort[] FallbackTsaps = [0x0102, 0x0101, 0x0100, 0x0103, 0x0200];
 
     private static readonly byte[] SetupCommunication =
         Convert.FromHexString("0300001902f08032010000000000080000f0000001000101e0");
@@ -26,15 +34,43 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
         Description = "COTP connect, S7 setup and SZL module read"
     };
 
-    public async Task<ProbeResult> ProbeAsync(Stream stream, ScanRequest request, CancellationToken cancellationToken)
+    public async Task<ProbeResult> ProbeAsync(IProbeConnection connection, ScanRequest request, CancellationToken cancellationToken)
     {
-        var tsapLow = (byte)(request.S7Rack * 0x20 + request.S7Slot);
-        var cotp = await ExchangeTpktAsync(stream, BuildConnectRequest(tsapLow), cancellationToken);
-        if (cotp.Length < 6 || cotp[5] != ConnectConfirm)
+        var tried = new List<string>();
+        foreach (var tsap in CandidateTsaps(request))
         {
-            return ProbeResult.Unconfirmed($"No COTP connect confirm for TSAP 01{tsapLow:X2}: {ProbeIo.Hex(cotp)}");
+            var stream = tried.Count == 0 ? connection.Stream : await connection.ReopenAsync(cancellationToken);
+            tried.Add($"{tsap:X4}");
+            if (await TryConnectCotpAsync(stream, tsap, cancellationToken))
+            {
+                return await SetupAndIdentifyAsync(stream, tsap, cancellationToken);
+            }
         }
 
+        return ProbeResult.Unconfirmed($"No COTP connect confirm for TSAP {string.Join(", ", tried)}");
+    }
+
+    private static IEnumerable<ushort> CandidateTsaps(ScanRequest request)
+    {
+        var requested = (ushort)(0x0100 | (Math.Clamp(request.S7Rack, 0, 7) * 0x20 + Math.Clamp(request.S7Slot, 0, 31)));
+        return FallbackTsaps.Prepend(requested).Distinct();
+    }
+
+    private static async Task<bool> TryConnectCotpAsync(Stream stream, ushort tsap, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var reply = await ExchangeTpktAsync(stream, BuildConnectRequest(tsap), cancellationToken);
+            return reply.Length >= 6 && reply[5] == ConnectConfirm;
+        }
+        catch (IOException)
+        {
+            return false; // some CPUs hang up instead of sending a disconnect request
+        }
+    }
+
+    private static async Task<ProbeResult> SetupAndIdentifyAsync(Stream stream, ushort tsap, CancellationToken cancellationToken)
+    {
         var setup = await ExchangeTpktAsync(stream, SetupCommunication, cancellationToken);
         if (setup.Length < 27 || setup[7] != S7ProtocolId)
         {
@@ -42,7 +78,7 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
         }
 
         var pduSize = (setup[25] << 8) | setup[26];
-        var detail = $"S7comm setup OK (rack {request.S7Rack}, slot {request.S7Slot}, PDU {pduSize})";
+        var detail = $"S7comm setup OK (TSAP {tsap:X4}: rack {(tsap & 0xFF) >> 5}, slot {tsap & 0x1F}; PDU {pduSize})";
         var (szl, failure) = await ProbeIo.TryAfterHandshakeAsync(
             () => ExchangeTpktAsync(stream, ReadModuleIdentification, cancellationToken));
         var orderNumber = szl is null ? null : ReadOrderNumber(szl);
@@ -51,8 +87,8 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
             : ProbeResult.Confirmed(detail, [new SignalReading("SZL 0x0011 order no.", orderNumber)]);
     }
 
-    private static byte[] BuildConnectRequest(byte tsapLow) =>
-        Convert.FromHexString($"0300001611e00000001400c1020100c20201{tsapLow:X2}c0010a");
+    private static byte[] BuildConnectRequest(ushort tsap) =>
+        Convert.FromHexString($"0300001611e00000001400c1020100c202{tsap:X4}c0010a");
 
     private static string? ReadOrderNumber(byte[] reply)
     {

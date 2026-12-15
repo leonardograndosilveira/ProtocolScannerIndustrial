@@ -6,7 +6,7 @@ A Blazor Server app that sweeps an IPv4 /24 range and, on every open port, speak
 |---|---|---|---|
 | Modbus/TCP | 502 | FC03 Read Holding Registers | `HR[n]` values (unit id, start address configurable) |
 | GE SRTP | 18245 | 56-byte init handshake, then one READ_SYS_MEMORY per word | `%Rn` words (max 6) |
-| Siemens S7 | 102 | COTP connect, S7 Setup Communication, SZL 0x0011 | CPU order number (one TSAP, built from rack/slot) |
+| Siemens S7 | 102 | COTP connect, S7 Setup Communication, SZL 0x0011 | CPU order number. Tries the requested rack/slot, then TSAPs 0102, 0101, 0100, 0103, 0200, each on a new connection |
 | EtherNet/IP | 44818 | ListIdentity | product name, vendor, device type, product code, revision, serial |
 
 Status per finding:

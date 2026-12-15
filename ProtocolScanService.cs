@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 using ProtocolScannerIndustrial.Probes;
 
 namespace ProtocolScannerIndustrial;
@@ -77,13 +76,13 @@ public sealed class ProtocolScanService(IEnumerable<IProtocolProbe> probes)
         string ip, IProtocolProbe probe, ScanRequest request, int connectTimeout, int probeTimeout,
         CancellationToken cancellationToken)
     {
-        using var client = new TcpClient();
-        if (!await TryConnectAsync(client, ip, probe.Target.Port, connectTimeout, cancellationToken))
+        using var connection = new TcpProbeConnection(ip, probe.Target.Port, connectTimeout);
+        if (!await connection.TryOpenAsync(cancellationToken))
         {
             return null;
         }
 
-        var result = await RunProbeAsync(probe, client.GetStream(), request, probeTimeout, cancellationToken);
+        var result = await RunProbeAsync(probe, connection, request, probeTimeout, cancellationToken);
         return new ScanFinding
         {
             Timestamp = DateTime.Now.ToString("HH:mm:ss.ff"),
@@ -96,34 +95,15 @@ public sealed class ProtocolScanService(IEnumerable<IProtocolProbe> probes)
         };
     }
 
-    private static async Task<bool> TryConnectAsync(
-        TcpClient client, string ip, int port, int timeoutMs, CancellationToken cancellationToken)
-    {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        linked.CancelAfter(timeoutMs);
-        try
-        {
-            await client.ConnectAsync(ip, port, linked.Token);
-            return client.Connected;
-        }
-        catch (SocketException)
-        {
-            return false; // refused or unreachable: nothing listens there
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return false; // connect timeout: filtered or no host
-        }
-    }
-
     private static async Task<ProbeResult> RunProbeAsync(
-        IProtocolProbe probe, Stream stream, ScanRequest request, int timeoutMs, CancellationToken cancellationToken)
+        IProtocolProbe probe, IProbeConnection connection, ScanRequest request, int timeoutMs,
+        CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         linked.CancelAfter(timeoutMs);
         try
         {
-            return await probe.ProbeAsync(stream, request, linked.Token);
+            return await probe.ProbeAsync(connection, request, linked.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

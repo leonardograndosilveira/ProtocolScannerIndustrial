@@ -9,7 +9,15 @@ public interface IProtocolProbe
 {
     ProtocolTarget Target { get; }
 
-    Task<ProbeResult> ProbeAsync(Stream stream, ScanRequest request, CancellationToken cancellationToken);
+    Task<ProbeResult> ProbeAsync(IProbeConnection connection, ScanRequest request, CancellationToken cancellationToken);
+}
+
+/// <summary>An open TCP connection that a probe may reopen, e.g. to retry another S7 TSAP.</summary>
+public interface IProbeConnection
+{
+    Stream Stream { get; }
+
+    Task<Stream> ReopenAsync(CancellationToken cancellationToken);
 }
 
 public sealed record SignalReading(string Address, string Value);

@@ -24,8 +24,9 @@ public sealed class EtherNetIpProbe(int port = 44818) : IProtocolProbe
         Description = "ListIdentity of the CIP identity object"
     };
 
-    public async Task<ProbeResult> ProbeAsync(Stream stream, ScanRequest request, CancellationToken cancellationToken)
+    public async Task<ProbeResult> ProbeAsync(IProbeConnection connection, ScanRequest request, CancellationToken cancellationToken)
     {
+        var stream = connection.Stream;
         var header = await ProbeIo.ExchangeAsync(stream, ListIdentityRequest, HeaderLength, cancellationToken);
         var length = BitConverter.ToUInt16(header, 2);
         var status = BitConverter.ToUInt32(header, 8);

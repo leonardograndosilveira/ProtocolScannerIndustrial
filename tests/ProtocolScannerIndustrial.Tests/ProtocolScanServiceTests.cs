@@ -68,6 +68,47 @@ public sealed class ProtocolScanServiceTests
     }
 
     [Fact]
+    public async Task S7_tries_the_requested_slot_first()
+    {
+        await using var server = new FakeTcpServer(FakeDevices.S7Cpu());
+        var request = new ScanRequest { BaseIp = "127.0.0", StartHost = 1, EndHost = 1, S7Slot = 5 };
+
+        var summary = await new ProtocolScanService([new SiemensS7Probe(server.Port)])
+            .ScanAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Contains("TSAP 0105: rack 0, slot 5", Assert.Single(summary.FlatFindings).Detail);
+    }
+
+    [Fact]
+    public async Task S7_falls_back_to_slot_3_when_slot_2_is_refused()
+    {
+        // MPI gateway case: the PLC sits at MPI address 3, mapped to slot 3.
+        var finding = await ScanSingleAsync(p => new SiemensS7Probe(p), FakeDevices.S7Cpu(0x0103));
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        Assert.Contains("TSAP 0103: rack 0, slot 3", finding.Detail);
+        Assert.Equal([FakeDevices.S7OrderNumber], Values(finding));
+    }
+
+    [Fact]
+    public async Task S7_falls_back_when_the_cpu_hangs_up_on_a_wrong_tsap()
+    {
+        var finding = await ScanSingleAsync(p => new SiemensS7Probe(p), FakeDevices.S7Cpu(0x0101, hangUpOnRefuse: true));
+
+        Assert.Equal(ScanStatus.Confirmed, finding.Status);
+        Assert.Contains("TSAP 0101", finding.Detail);
+    }
+
+    [Fact]
+    public async Task S7_lists_every_tsap_tried_when_all_are_refused()
+    {
+        var finding = await ScanSingleAsync(p => new SiemensS7Probe(p), FakeDevices.S7Cpu(0x0300));
+
+        Assert.Equal(ScanStatus.Open, finding.Status);
+        Assert.Contains("TSAP 0102, 0101, 0100, 0103, 0200", finding.Detail);
+    }
+
+    [Fact]
     public async Task EtherNetIp_device_is_confirmed_with_identity()
     {
         var finding = await ScanSingleAsync(p => new EtherNetIpProbe(p), FakeDevices.EtherNetIpAsync);

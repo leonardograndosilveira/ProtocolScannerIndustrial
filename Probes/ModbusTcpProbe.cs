@@ -20,8 +20,9 @@ public sealed class ModbusTcpProbe(int port = 502) : IProtocolProbe
         Description = "FC03 read of holding registers"
     };
 
-    public async Task<ProbeResult> ProbeAsync(Stream stream, ScanRequest request, CancellationToken cancellationToken)
+    public async Task<ProbeResult> ProbeAsync(IProbeConnection connection, ScanRequest request, CancellationToken cancellationToken)
     {
+        var stream = connection.Stream;
         var count = Math.Clamp(request.SignalCount, 1, MaxRegisters);
         var start = Math.Clamp(request.ModbusStartRegister, 0, ushort.MaxValue - count + 1);
         byte[] frame =

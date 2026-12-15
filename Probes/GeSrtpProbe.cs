@@ -25,8 +25,9 @@ public sealed class GeSrtpProbe(int port = 18245) : IProtocolProbe
         Description = "Init handshake and %R register read"
     };
 
-    public async Task<ProbeResult> ProbeAsync(Stream stream, ScanRequest request, CancellationToken cancellationToken)
+    public async Task<ProbeResult> ProbeAsync(IProbeConnection connection, ScanRequest request, CancellationToken cancellationToken)
     {
+        var stream = connection.Stream;
         var init = await ProbeIo.ExchangeAsync(stream, new byte[FrameLength], FrameLength, cancellationToken);
         if (init[0] != InitReply)
         {

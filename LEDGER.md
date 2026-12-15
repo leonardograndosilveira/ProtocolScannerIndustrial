@@ -1,5 +1,16 @@
 # LEDGER
 
+## 2026-12-15 — S7 TSAP fallback
+
+- **Change:** the S7 probe tries the requested rack/slot first, then TSAPs 0102, 0101, 0100, 0103 and 0200. Each attempt opens a new connection, through `IProbeConnection.ReopenAsync` (`TcpProbeConnection.cs`). The detail names the TSAP that answered, e.g. `TSAP 0103: rack 0, slot 3`.
+- **Why:** Polivinil M09 sits behind an IBH/Hilscher MPI gateway, and the PLC's MPI address 3 probably maps to slot 3 (unverified). With the fallback, a scan at the default slot 2 still finds it.
+- **Tests:** `dotnet test tests/ProtocolScannerIndustrial.Tests` → 24 passed, 0 failed. New cases:
+  - Requested slot is tried first.
+  - Slot 3 is found after slot 2 gets a disconnect reply.
+  - Fallback still works when the CPU hangs up instead of refusing.
+  - When every TSAP is refused, the result is OPEN and lists all TSAPs tried.
+- **Limit:** fallbacks are rack 0 only; rack is still not in the UI.
+
 ## 2026-12-15 — Protocol probes and signal reads; private GitHub repo
 
 - **Repo:** git init here (the parent `Al.IoT.Serial` is SVN; nothing added to SVN). Private repo github.com/leonardograndosilveira/ProtocolScannerIndustrial. Baseline commit = original port-only code.
@@ -15,5 +26,4 @@
   - `modbus-discover` only exercised the Modbus fake's MBAP framing (FC17). The FC03 read is checked against the project's own fake alone.
   - `SimuladorSRTP` (built from a scratch copy without `AlGeSRTPProtocol.cs`, because it needs a missing `Al.Util` assembly): wrote 111/222/-333/4444 into %R6001–6004. The service and the UI both reported GE SRTP CONFIRMED with those values.
 - **Not verified:** Modbus, S7 and EtherNet/IP against real hardware or an independent server (S7Simulator's `Program.cs` is empty; pymodbus is not installed).
-- **Known limit:** S7 tries one TSAP (rack/slot from settings; nmap also falls back to 0x0200), so a CPU on another slot shows OPEN. Rack is not in the UI.
 - **Related:** Polivinil M09 (rotovia) uses MPI serial. The scanner helps only after the IBH/Hilscher MPI gateway is installed: S7 probe at 192.168.1.15, slot = PLC MPI address 3. That slot mapping is unverified.

@@ -76,14 +76,38 @@ public static class FakeDevices
         }
     }
 
-    public static async Task S7Async(Stream stream, CancellationToken ct)
+    public static Task S7Async(Stream stream, CancellationToken ct) => S7Cpu()(stream, ct);
+
+    /// <summary>
+    /// S7 CPU that accepts only <paramref name="acceptedTsap"/> (any when null). A wrong TSAP
+    /// gets a COTP disconnect request, or a plain hang-up when <paramref name="hangUpOnRefuse"/>.
+    /// </summary>
+    public static Func<Stream, CancellationToken, Task> S7Cpu(ushort? acceptedTsap = null, bool hangUpOnRefuse = false) =>
+        async (stream, ct) =>
+        {
+            var request = await ReadTpktAsync(stream, ct);
+            var tsap = BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(17)); // CR: c2 02 <dst TSAP> at 15..18
+            if (acceptedTsap is not null && tsap != acceptedTsap)
+            {
+                if (!hangUpOnRefuse)
+                {
+                    await stream.WriteAsync(Convert.FromHexString("0300000b06800000000100"), ct);
+                }
+
+                return;
+            }
+
+            await stream.WriteAsync(Convert.FromHexString("0300001611d00001001400c0010ac1020100c2020102"), ct);
+            await ServeS7Async(stream, ct);
+        };
+
+    private static async Task ServeS7Async(Stream stream, CancellationToken ct)
     {
         while (true)
         {
             var frame = await ReadTpktAsync(stream, ct);
             var reply = frame[5] switch
             {
-                0xE0 => Convert.FromHexString("0300001611d00001001400c0010ac1020100c2020102"),
                 0xF0 when frame[8] == 0x01 => Convert.FromHexString("0300001b02f080320300000000000800000000f0000001000100f0"),
                 0xF0 when frame[8] == 0x07 => SzlReply(frame),
                 _ => throw new IOException($"Unexpected S7 frame {Convert.ToHexString(frame)}")
