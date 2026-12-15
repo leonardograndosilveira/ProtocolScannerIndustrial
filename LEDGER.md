@@ -1,5 +1,12 @@
 # LEDGER
 
+## 2026-12-15 — Raspberry Pi (ARM) builds added to v0.1.1
+
+- **Why:** v0.1.1 shipped x64 only, so it can't run on a Pi. Built `linux-arm64` and `linux-arm` from tag v0.1.1 (temporary worktree, now removed), as self-contained single files with `InvariantGlobalization=true` so `libicu` is not needed.
+- **Release:** uploaded to v0.1.1 with the owner's go. `SHA256SUMS.txt` now covers all 4 archives, and the release notes include the one-line SSH install command.
+- **Verified:** an anonymous download of the arm64 asset from the public URL matches its SHA-256 and extracts an executable aarch64 binary. The `uname -m` mapping gives aarch64→arm64 and armv7l→arm.
+- **Not verified:** running on ARM (no qemu/binfmt on this host), and the 32-bit `arm` build.
+
 ## 2026-12-15 — Repo made public: MIT license, customer data scrubbed
 
 - **Audit:** tracked files, every commit, commit messages, tags and release notes were checked. No secrets or keys found.

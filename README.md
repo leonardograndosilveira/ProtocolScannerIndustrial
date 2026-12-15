@@ -22,6 +22,11 @@ Self-contained builds (no .NET install needed) are attached to each GitHub relea
 
 - **Linux x64:** extract `ProtocolScannerIndustrial-<version>-linux-x64.tar.gz`, then run `./ProtocolScannerIndustrial` inside the folder.
 - **Windows x64:** extract `ProtocolScannerIndustrial-<version>-win-x64.zip`, then run `ProtocolScannerIndustrial.exe` inside the folder.
+- **Raspberry Pi / ARM Linux:** use `linux-arm64` (64-bit OS) or `linux-arm` (32-bit, armv7). armv6 boards (Pi Zero/1) are not supported by .NET 8. Install and start over SSH in one line:
+
+```bash
+A=$(uname -m | sed 's/aarch64/arm64/;s/armv7l/arm/') && mkdir -p ~/ProtocolScannerIndustrial && curl -fL "https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/download/v0.1.1/ProtocolScannerIndustrial-0.1.1-linux-$A.tar.gz" | tar -xz -C ~/ProtocolScannerIndustrial && ~/ProtocolScannerIndustrial/ProtocolScannerIndustrial-linux-$A/ProtocolScannerIndustrial --urls http://0.0.0.0:5000 --no-browser
+```
 
 On start it prints its address and opens your default browser at http://localhost:5000.
 
@@ -47,6 +52,8 @@ dotnet publish ProtocolScannerIndustrial.csproj -c Release -r linux-x64 --self-c
 ```bash
 dotnet publish ProtocolScannerIndustrial.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -o dist/ProtocolScannerIndustrial-win-x64
 ```
+
+For `linux-arm64` and `linux-arm`, use the Linux command with that runtime and add `-p:InvariantGlobalization=true`, so the build does not need `libicu` (often missing on Raspberry Pi OS Lite).
 
 The Windows build is kept unbundled (a folder of DLLs) on purpose. The single-file `.exe` failed to start under Wine (CoreCLR 0x8007046C), and the unbundled build was the variant that could be verified.
 
