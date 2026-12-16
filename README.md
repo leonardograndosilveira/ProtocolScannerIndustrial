@@ -34,14 +34,23 @@ A device that answers every address (most plain Modbus/TCP devices ignore the un
 
 ## Download and run
 
-Self-contained builds (no .NET install needed) are attached to each GitHub release.
+Self-contained builds (no .NET install needed) are attached to each GitHub release. These links always download the newest release:
 
-- **Linux x64:** extract `ProtocolScannerIndustrial-<version>-linux-x64.tar.gz`, then run `./ProtocolScannerIndustrial` inside the folder.
-- **Windows x64:** extract `ProtocolScannerIndustrial-<version>-win-x64.zip`, then run `ProtocolScannerIndustrial.exe` inside the folder.
-- **Raspberry Pi / ARM Linux:** use `linux-arm64` (64-bit OS) or `linux-arm` (32-bit, armv7). armv6 boards (Pi Zero/1) are not supported by .NET 8. The one-line install below picks the right build on x64 PCs and Pis alike:
+| Platform | Latest build |
+|---|---|
+| Linux x64 | [ProtocolScannerIndustrial-linux-x64.tar.gz](https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/latest/download/ProtocolScannerIndustrial-linux-x64.tar.gz) |
+| Raspberry Pi, 64-bit OS | [ProtocolScannerIndustrial-linux-arm64.tar.gz](https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/latest/download/ProtocolScannerIndustrial-linux-arm64.tar.gz) |
+| Raspberry Pi, 32-bit OS (armv7) | [ProtocolScannerIndustrial-linux-arm.tar.gz](https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/latest/download/ProtocolScannerIndustrial-linux-arm.tar.gz) |
+| Windows x64 | [ProtocolScannerIndustrial-win-x64.zip](https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/latest/download/ProtocolScannerIndustrial-win-x64.zip) |
+
+For a fixed version, replace `latest/download` with `download/v0.1.2` (or any other tag). Releases up to v0.1.2 also carry the older names with the version in them, e.g. `ProtocolScannerIndustrial-0.1.2-linux-arm.tar.gz`.
+
+- **Linux:** extract the archive, then run `./ProtocolScannerIndustrial` inside the folder.
+- **Windows:** extract the zip, then run `ProtocolScannerIndustrial.exe` inside the folder.
+- **Raspberry Pi:** armv6 boards (Pi Zero/1) are not supported by .NET 8. The one-line install below picks the right build on x64 PCs and Pis alike, and always fetches the newest release:
 
 ```bash
-A=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/;s/armv7l/arm/') && mkdir -p ~/ProtocolScannerIndustrial && curl -fL "https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/download/v0.1.2/ProtocolScannerIndustrial-0.1.2-linux-$A.tar.gz" | tar -xz -C ~/ProtocolScannerIndustrial && ~/ProtocolScannerIndustrial/ProtocolScannerIndustrial-linux-$A/ProtocolScannerIndustrial --urls http://0.0.0.0:5000 --no-browser
+A=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/;s/armv7l/arm/') && mkdir -p ~/ProtocolScannerIndustrial && curl -fL "https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/latest/download/ProtocolScannerIndustrial-linux-$A.tar.gz" | tar -xz -C ~/ProtocolScannerIndustrial && ~/ProtocolScannerIndustrial/ProtocolScannerIndustrial-linux-$A/ProtocolScannerIndustrial --urls http://0.0.0.0:5000 --no-browser
 ```
 
 On start it prints its address and opens your default browser at http://localhost:5000.
@@ -65,7 +74,7 @@ dotnet run --urls http://127.0.0.1:5288
 scripts/package-release.sh linux-arm
 ```
 
-Builds one self-contained archive into `dist/`, named from `<Version>` in the csproj. Runtimes: `linux-x64`, `linux-arm64`, `linux-arm`, `win-x64`. The ARM builds add `InvariantGlobalization=true`, so they do not need `libicu` (often missing on Raspberry Pi OS Lite).
+Builds one self-contained archive into `dist/`, for example `dist/ProtocolScannerIndustrial-linux-arm.tar.gz`. The name carries no version, so the `latest/download` links keep working. Runtimes: `linux-x64`, `linux-arm64`, `linux-arm`, `win-x64`. The ARM builds add `InvariantGlobalization=true`, so they do not need `libicu` (often missing on Raspberry Pi OS Lite).
 
 The Windows build is kept unbundled (a folder of DLLs) on purpose. The single-file `.exe` failed to start under Wine (CoreCLR 0x8007046C), and the unbundled build was the variant that could be verified.
 
@@ -73,7 +82,7 @@ The Windows build is kept unbundled (a folder of DLLs) on purpose. The single-fi
 
 `.github/workflows/ci-cd.yml` runs on every push to `main` and every pull request: it runs the tests, then builds all four archives. To release:
 
-1. Set `<Version>` in `ProtocolScannerIndustrial.csproj` (e.g. `0.1.3`) and the version in the one-line install above, and merge to `main`.
+1. Set `<Version>` in `ProtocolScannerIndustrial.csproj` (e.g. `0.1.3`) and merge to `main`. The download links and the one-line install point at `latest` and need no change.
 2. Tag that commit and push the tag: `git tag v0.1.3 && git push origin v0.1.3`.
 
 The tag run checks that the tag matches `<Version>`, then publishes the GitHub release with the four archives, `SHA256SUMS.txt` and the install one-liner in the notes.
