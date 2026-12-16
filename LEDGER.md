@@ -1,5 +1,30 @@
 # LEDGER
 
+## 2026-12-16 — CI/CD with GitHub Actions; version 0.1.2
+
+- **CI:** `.github/workflows/ci-cd.yml` runs on every push to `main` and every PR. It runs `dotnet test` (Release), then builds all four archives in a matrix (linux-x64, linux-arm64, linux-arm, win-x64), kept as artifacts for 7 days.
+- **CD:** pushing tag `vX.Y.Z` checks that it matches `<Version>` in the csproj. It then publishes the GitHub release with the archives, `SHA256SUMS.txt` and the install one-liner in the notes (plus generated notes).
+- **One build path:** `scripts/package-release.sh <rid>` holds the publish flags for CI and manual builds. The README's per-RID commands were replaced by it. `dist/**` is excluded from the web project's globs, so published copies are not globbed back in.
+- **Version:** 0.1.2 in the csproj; README one-liner points at v0.1.2.
+- **Verified locally:** the script builds `linux-arm` (ELF 32-bit ARM EABI5) and `win-x64` (folder zip with `.exe`, `wwwroot`, `appsettings.json`, same layout as v0.1.1). An unknown RID exits 2 with the expected list. The workflow YAML parses, and the release-notes step, run locally with `gh` stubbed, renders the one-liner. `dotnet test -c Release` → 52 passed, 0 failed.
+
+## 2026-12-16 — Station sweep: Modbus unit ids and S7 slots behind one IP
+
+- **What:** new `StationSweepService` and `Shared/StationSweepPanel.razor`. For one IP the sweep tries Modbus unit ids (FC03) or S7 slots in one rack, sequentially and read-only. Results stream into the table as ANSWERED / ACCEPTED / REFUSED / NO_REPLY, and Stop keeps partial results. Scope chosen by the owner over a register memory map.
+- **Classification fixes (advisor review):** the "ignores the station address" callout also needs identical values, so a healthy bus is not flagged. Any S7 failure after the COTP accept (bad setup reply, silence, hang-up) is ACCEPTED, not NO_REPLY, since an MPI gateway with no PLC at that address behaves this way. Connect and setup share one deadline.
+- **Ports:** `--StationSweep:ModbusPort` / `--StationSweep:S7Port` override 502/102.
+- **Probe refactor:** `SiemensS7Probe.TryTsapAsync` tries one TSAP with no fallbacks (the scan's fallback list would make every swept slot look answered). `ModbusTcpProbe.ReadHoldingRegistersAsync` takes a transaction id and returns the exception code and the reply's unit. The scan stays lenient on the unit echo; the sweep enforces it and reconnects after a timeout.
+- **Verified:** `dotnet test tests/ProtocolScannerIndustrial.Tests` → 52 passed, 0 failed (32 before, 20 new). The new fakes are a Modbus gateway (0x0B, silent and late units) and S7 peers that accept COTP and then fail. In the built-in browser, the app ran with the sweep pointed at a scratch Python gateway on :15020. Rows streamed live: units 1 and 3 ANSWERED (HR[0]=100/300), unit 2 REFUSED (0x0B), units 4+ NO_REPLY. Stop kept 9 rows. S7 mode shows slots 0..31 and the closed-port error for 127.0.0.1:102.
+- **Not verified:** a real gateway or CPU, and the S7 sweep against a live peer in the browser. No release cut: the Pi still runs v0.1.1 without the sweep.
+
+## 2026-12-16 — linux-arm (32-bit) rebuilt and replaced on v0.1.1
+
+- **Build:** `linux-arm` rebuilt from HEAD 64fefa0 with the README flags plus `InvariantGlobalization=true`. Since tag v0.1.1 the only code change is a comment in `Probes/SiemensS7Probe.cs`, so the asset keeps the 0.1.1 name and the README one-liner still works. `file` gives ELF 32-bit ARM EABI5, armhf loader; archive 38.3 MB, same layout as before.
+- **Release:** uploaded with `gh release upload --clobber`. `SHA256SUMS.txt` changes only on the arm line, from `be47b291…` to `be6452a8…`. The old archive is backed up in this session's scratchpad.
+- **Verified:** the asset downloaded back from the release passes `sha256sum -c`.
+- **Not verified:** running on an ARM board (this host has no qemu/binfmt).
+- **Repo:** added `dist/` to `.gitignore`, since the README publishes there.
+
 ## 2026-12-15 — Install one-liner: map x86_64 too
 
 - **Bug:** run on an x64 Ubuntu PC, the one-liner fetched `linux-x86_64.tar.gz` and got 404, because `uname -m` x86_64 was not mapped.

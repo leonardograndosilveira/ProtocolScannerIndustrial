@@ -16,6 +16,22 @@ Status per finding:
 
 Profinet is not scanned. Its PNIO-CM endpoint (34964) is UDP and DCP is layer 2, so a TCP connect cannot confirm it. Serial links (MPI, RS-485, Modbus RTU) need an Ethernet gateway first.
 
+## Station sweep
+
+The **STATION_SWEEP** panel takes one IP and finds which station addresses answer behind it, one station at a time:
+
+- **Modbus unit id** (port 502, units 1..247): one FC03 read per unit, for RTU slaves behind a TCP-to-RS-485 gateway. Each request has its own transaction id, and the connection is reopened after a timeout, so a late reply is never credited to the next unit.
+- **S7 slot** (port 102, slots 0..31 in one rack): one TSAP per fresh connection, with no fallbacks. On MPI-to-Ethernet gateways the slot usually carries the PLC's MPI address (unverified).
+
+| Status | Modbus | S7 |
+|---|---|---|
+| ANSWERED | data, or an exception from the station itself | COTP and S7 setup OK; CPU order number when readable |
+| ACCEPTED | — | COTP connect accepted, S7 setup failed |
+| REFUSED | gateway exception 0x0A or 0x0B | TSAP refused or connection dropped |
+| NO_REPLY | nothing within the reply timeout | nothing within the reply timeout |
+
+A device that answers every address (most plain Modbus/TCP devices ignore the unit id) is called out in the summary. Keep the reply timeout near 1000 ms on serial gateways, which wait for their own bus timeout before answering 0x0B. The panel shows the worst-case duration, and **Stop** keeps the results found so far. For a gateway on another port, start with `--StationSweep:ModbusPort=1502` or `--StationSweep:S7Port=1102`.
+
 ## Download and run
 
 Self-contained builds (no .NET install needed) are attached to each GitHub release.
@@ -25,7 +41,7 @@ Self-contained builds (no .NET install needed) are attached to each GitHub relea
 - **Raspberry Pi / ARM Linux:** use `linux-arm64` (64-bit OS) or `linux-arm` (32-bit, armv7). armv6 boards (Pi Zero/1) are not supported by .NET 8. The one-line install below picks the right build on x64 PCs and Pis alike:
 
 ```bash
-A=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/;s/armv7l/arm/') && mkdir -p ~/ProtocolScannerIndustrial && curl -fL "https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/download/v0.1.1/ProtocolScannerIndustrial-0.1.1-linux-$A.tar.gz" | tar -xz -C ~/ProtocolScannerIndustrial && ~/ProtocolScannerIndustrial/ProtocolScannerIndustrial-linux-$A/ProtocolScannerIndustrial --urls http://0.0.0.0:5000 --no-browser
+A=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/;s/armv7l/arm/') && mkdir -p ~/ProtocolScannerIndustrial && curl -fL "https://github.com/leonardograndosilveira/ProtocolScannerIndustrial/releases/download/v0.1.2/ProtocolScannerIndustrial-0.1.2-linux-$A.tar.gz" | tar -xz -C ~/ProtocolScannerIndustrial && ~/ProtocolScannerIndustrial/ProtocolScannerIndustrial-linux-$A/ProtocolScannerIndustrial --urls http://0.0.0.0:5000 --no-browser
 ```
 
 On start it prints its address and opens your default browser at http://localhost:5000.
@@ -46,16 +62,21 @@ dotnet run --urls http://127.0.0.1:5288
 ## Build the release archives
 
 ```bash
-dotnet publish ProtocolScannerIndustrial.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o dist/ProtocolScannerIndustrial-linux-x64
+scripts/package-release.sh linux-arm
 ```
 
-```bash
-dotnet publish ProtocolScannerIndustrial.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -o dist/ProtocolScannerIndustrial-win-x64
-```
-
-For `linux-arm64` and `linux-arm`, use the Linux command with that runtime and add `-p:InvariantGlobalization=true`, so the build does not need `libicu` (often missing on Raspberry Pi OS Lite).
+Builds one self-contained archive into `dist/`, named from `<Version>` in the csproj. Runtimes: `linux-x64`, `linux-arm64`, `linux-arm`, `win-x64`. The ARM builds add `InvariantGlobalization=true`, so they do not need `libicu` (often missing on Raspberry Pi OS Lite).
 
 The Windows build is kept unbundled (a folder of DLLs) on purpose. The single-file `.exe` failed to start under Wine (CoreCLR 0x8007046C), and the unbundled build was the variant that could be verified.
+
+## CI/CD
+
+`.github/workflows/ci-cd.yml` runs on every push to `main` and every pull request: it runs the tests, then builds all four archives. To release:
+
+1. Set `<Version>` in `ProtocolScannerIndustrial.csproj` (e.g. `0.1.3`) and the version in the one-line install above, and merge to `main`.
+2. Tag that commit and push the tag: `git tag v0.1.3 && git push origin v0.1.3`.
+
+The tag run checks that the tag matches `<Version>`, then publishes the GitHub release with the four archives, `SHA256SUMS.txt` and the install one-liner in the notes.
 
 ## Test
 
