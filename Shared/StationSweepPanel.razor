@@ -76,6 +76,7 @@
                         <th>Status</th>
                         <th>Value</th>
                         <th>Detail</th>
+                        <th></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -86,11 +87,22 @@
                             <td><span class="@StatusClass(result.Status)">@result.Status</span></td>
                             <td>@result.Value</td>
                             <td>@result.Detail</td>
+                            <td>
+                                @if (result is { Status: StationStatus.Answered, Tsap: not null })
+                                {
+                                    <button class="btn-small" @onclick="() => memoryTarget = result">Read memory</button>
+                                }
+                            </td>
                         </tr>
                     }
                 </tbody>
             </table>
         </div>
+    }
+
+    @if (memoryTarget is { Tsap: { } tsap })
+    {
+        <S7MemoryScanPanel @key="memoryTarget" Host="@sweptHost" Tsap="tsap" Station="@memoryTarget.Station" />
     }
 </section>
 
@@ -101,6 +113,9 @@
     private bool isRunning;
     private bool wasStopped;
     private string? error;
+    // The sweep's own host and the row picked for a memory scan; request.Host may be edited later.
+    private string sweptHost = "";
+    private StationResult? memoryTarget;
 
     private bool IsModbus => request.Protocol == StationProtocol.Modbus;
     private int MinStation => IsModbus ? 1 : 0;
@@ -119,6 +134,8 @@
         stop?.Dispose();
         stop = new CancellationTokenSource();
         results.Clear();
+        memoryTarget = null;
+        sweptHost = request.Host.Trim();
         error = null;
         wasStopped = false;
         isRunning = true;

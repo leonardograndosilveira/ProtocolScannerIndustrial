@@ -81,12 +81,11 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
     internal static async Task<ProbeResult> SetupAndIdentifyAsync(Stream stream, ushort tsap, CancellationToken cancellationToken)
     {
         var setup = await ExchangeTpktAsync(stream, SetupCommunication, cancellationToken);
-        if (setup.Length < 27 || setup[7] != S7ProtocolId)
+        if (ReadPduSize(setup) is not { } pduSize)
         {
             return ProbeResult.Unconfirmed($"COTP OK but no S7comm setup reply: {ProbeIo.Hex(setup)}");
         }
 
-        var pduSize = (setup[25] << 8) | setup[26];
         var detail = $"S7comm setup OK (TSAP {tsap:X4}: rack {(tsap & 0xFF) >> 5}, slot {tsap & 0x1F}; PDU {pduSize})";
         var (szl, failure) = await ProbeIo.TryAfterHandshakeAsync(
             () => ExchangeTpktAsync(stream, ReadModuleIdentification, cancellationToken));
@@ -95,6 +94,13 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
             ? ProbeResult.Confirmed($"{detail}; SZL 0x0011 not readable ({failure ?? "unexpected reply"})")
             : ProbeResult.Confirmed(detail, [new SignalReading("SZL 0x0011 order no.", orderNumber)]);
     }
+
+    /// <summary>Sends S7 Setup Communication; returns the negotiated PDU size, or null for a non-S7 reply.</summary>
+    internal static async Task<int?> SetupAsync(Stream stream, CancellationToken cancellationToken) =>
+        ReadPduSize(await ExchangeTpktAsync(stream, SetupCommunication, cancellationToken));
+
+    private static int? ReadPduSize(byte[] setup) =>
+        setup.Length >= 27 && setup[7] == S7ProtocolId ? (setup[25] << 8) | setup[26] : null;
 
     private static byte[] BuildConnectRequest(ushort tsap) =>
         Convert.FromHexString($"0300001611e00000001400c1020100c202{tsap:X4}c0010a");
@@ -112,7 +118,7 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
         return text.Length == 0 ? null : text;
     }
 
-    private static async Task<byte[]> ExchangeTpktAsync(Stream stream, byte[] frame, CancellationToken cancellationToken)
+    internal static async Task<byte[]> ExchangeTpktAsync(Stream stream, byte[] frame, CancellationToken cancellationToken)
     {
         var header = await ProbeIo.ExchangeAsync(stream, frame, 4, cancellationToken);
         var length = (header[2] << 8) | header[3];

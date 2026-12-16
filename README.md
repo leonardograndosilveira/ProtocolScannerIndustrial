@@ -32,6 +32,22 @@ The **STATION_SWEEP** panel takes one IP and finds which station addresses answe
 
 A device that answers every address (most plain Modbus/TCP devices ignore the unit id) is called out in the summary. Keep the reply timeout near 1000 ms on serial gateways, which wait for their own bus timeout before answering 0x0B. The panel shows the worst-case duration, and **Stop** keeps the results found so far. For a gateway on another port, start with `--StationSweep:ModbusPort=1502` or `--StationSweep:S7Port=1102`.
 
+## S7 memory scan
+
+Each ANSWERED S7 row in the station sweep has a **Read memory** button (S7 only; Modbus rows have none). It opens a panel that reads that CPU's memory over one connection, read-only (S7 Read Var only):
+
+1. **Find DBs:** one byte from every DB in range, many DBs per request. "Object does not exist" replies count as absent DBs.
+2. **Read:** the DBs found, plus the M, I and Q ranges, in requests sized to the negotiated PDU (240 bytes on an S7-300 lets three 64-byte reads share one request). A read past the end of a DB or area fails whole, so it is retried at halved lengths, and the panel notes "first N of M bytes readable".
+3. **Read Again:** reads the same bytes once more and tags every value that changed. A value that drops to 0 is tagged too.
+
+| Range | Standard (default) | Wide (checkbox) |
+|---|---|---|
+| DBs | DB1 to DB100, first 64 bytes | DB1 to DB500, first 128 bytes |
+| Merkers | MB0 to MB255 | MB0 to MB1023 |
+| Inputs, outputs | IB0 to IB127, QB0 to QB127 | same |
+
+The PLC sends bytes, not types, so each row gives readings of the same bytes. I, Q and M rows are bytes with their set bits (`I0.3`). DB rows are words at even offsets (`DB1.DBW0`, as INT). A 4-byte-aligned DWORD that reads as a plausible REAL (normal, 0.001 to 10^7) becomes one `DBD` row. **Non-zero only** hides zero rows, and **Export CSV** saves every row with its raw hex. Through an MPI-to-Ethernet gateway (187.5 kbit/s) the standard ranges take a few seconds and the wide ones about a minute; keep the reply timeout near 2000 ms there.
+
 ## Download and run
 
 Self-contained builds (no .NET install needed) are attached to each GitHub release. These links always download the newest release:

@@ -392,3 +392,74 @@ thead th {
     right: 0.75rem;
     top: 0.5rem;
 }
+
+/* S7 memory scan, opened from an answered row of the station sweep. */
+.memory-scan {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(143, 166, 155, 0.2);
+}
+
+.memory-scan h3 {
+    margin: 6px 0 12px;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 18px;
+}
+
+.btn-small {
+    display: inline-block;
+    border: 1px solid rgba(0, 255, 65, 0.5);
+    background: transparent;
+    color: var(--green);
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.check input {
+    width: auto;
+}
+
+.check.inline {
+    margin: 0;
+}
+
+.memory-summary {
+    margin: 14px 0 8px;
+}
+
+.memory-summary h3 {
+    font-size: 22px;
+}
+
+.memory-note {
+    margin: 4px 0;
+    font-size: 12px;
+}
+
+.mono {
+    font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+.tag-changed {
+    display: inline-block;
+    color: #2a1d00;
+    background: #e8b84a;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 700;
+}
