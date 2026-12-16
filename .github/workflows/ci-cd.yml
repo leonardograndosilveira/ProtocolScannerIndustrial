@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
       - name: Tag matches csproj version
@@ -29,6 +29,10 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match csproj Version $version (expected tag v$version)"
             exit 1
           fi
+      # global.json pins the 8.0 SDK: the runner also ships .NET 10, whose dotnet test
+      # rejects the VSTest mode this xunit.v3 project uses.
+      - name: SDK in use
+        run: dotnet --version
       - name: Test
         run: dotnet test tests/ProtocolScannerIndustrial.Tests -c Release
 
@@ -40,13 +44,13 @@ jobs:
       matrix:
         rid: [linux-x64, linux-arm64, linux-arm, win-x64]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
       - name: Build archive
         run: scripts/package-release.sh ${{ matrix.rid }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.rid }}
           path: dist/ProtocolScannerIndustrial-*-${{ matrix.rid }}.*
@@ -61,7 +65,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: dist
