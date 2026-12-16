@@ -41,22 +41,31 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
         {
             var stream = tried.Count == 0 ? connection.Stream : await connection.ReopenAsync(cancellationToken);
             tried.Add($"{tsap:X4}");
-            if (await TryConnectCotpAsync(stream, tsap, cancellationToken))
+            if (await TryTsapAsync(stream, tsap, cancellationToken) is { } result)
             {
-                return await SetupAndIdentifyAsync(stream, tsap, cancellationToken);
+                return result;
             }
         }
 
         return ProbeResult.Unconfirmed($"No COTP connect confirm for TSAP {string.Join(", ", tried)}");
     }
 
-    private static IEnumerable<ushort> CandidateTsaps(ScanRequest request)
-    {
-        var requested = (ushort)(0x0100 | (Math.Clamp(request.S7Rack, 0, 7) * 0x20 + Math.Clamp(request.S7Slot, 0, 31)));
-        return FallbackTsaps.Prepend(requested).Distinct();
-    }
+    /// <summary>PG-connection TSAP for a CPU at rack/slot: high byte 0x01, low byte rack * 32 + slot.</summary>
+    public static ushort Tsap(int rack, int slot) => (ushort)(0x0100 | (rack * 0x20 + slot));
 
-    private static async Task<bool> TryConnectCotpAsync(Stream stream, ushort tsap, CancellationToken cancellationToken)
+    /// <summary>
+    /// Tries exactly one TSAP on <paramref name="stream"/>, without fallbacks, so a station
+    /// sweep can tell which slot answered. Null when the CPU refuses the COTP connect.
+    /// </summary>
+    public static async Task<ProbeResult?> TryTsapAsync(Stream stream, ushort tsap, CancellationToken cancellationToken) =>
+        await TryConnectCotpAsync(stream, tsap, cancellationToken)
+            ? await SetupAndIdentifyAsync(stream, tsap, cancellationToken)
+            : null;
+
+    private static IEnumerable<ushort> CandidateTsaps(ScanRequest request) =>
+        FallbackTsaps.Prepend(Tsap(Math.Clamp(request.S7Rack, 0, 7), Math.Clamp(request.S7Slot, 0, 31))).Distinct();
+
+    internal static async Task<bool> TryConnectCotpAsync(Stream stream, ushort tsap, CancellationToken cancellationToken)
     {
         try
         {
@@ -69,7 +78,7 @@ public sealed class SiemensS7Probe(int port = 102) : IProtocolProbe
         }
     }
 
-    private static async Task<ProbeResult> SetupAndIdentifyAsync(Stream stream, ushort tsap, CancellationToken cancellationToken)
+    internal static async Task<ProbeResult> SetupAndIdentifyAsync(Stream stream, ushort tsap, CancellationToken cancellationToken)
     {
         var setup = await ExchangeTpktAsync(stream, SetupCommunication, cancellationToken);
         if (setup.Length < 27 || setup[7] != S7ProtocolId)
