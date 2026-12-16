@@ -30,7 +30,7 @@ public static class S7MemoryReport
         foreach (var block in current.Blocks)
         {
             var old = before.GetValueOrDefault((block.Area, block.Db, block.Start));
-            var spans = block.Area == S7Area.DataBlock ? DbSpans(block.Data) : ByteSpans(block.Data.Length);
+            var spans = block.Area == S7Area.DataBlock ? DbSpans(block.Start, block.Data) : ByteSpans(block.Data.Length);
             foreach (var (offset, length) in spans)
             {
                 var bytes = block.Data.AsSpan(offset, length);
@@ -71,12 +71,13 @@ public static class S7MemoryReport
     private static IEnumerable<(int Offset, int Length)> ByteSpans(int length) =>
         Enumerable.Range(0, length).Select(i => (i, 1));
 
-    private static IEnumerable<(int Offset, int Length)> DbSpans(byte[] data)
+    /// <summary>Word spans of a DB block; alignment is taken from the DB address, not the block.</summary>
+    private static IEnumerable<(int Offset, int Length)> DbSpans(int start, byte[] data)
     {
         var offset = 0;
         while (offset < data.Length)
         {
-            var isReal = offset % 4 == 0 && offset + 4 <= data.Length
+            var isReal = (start + offset) % 4 == 0 && offset + 4 <= data.Length
                          && IsPlausibleReal(BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset)), out _);
             var length = isReal ? 4 : Math.Min(2, data.Length - offset);
             yield return (offset, length);

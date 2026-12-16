@@ -23,12 +23,12 @@ public sealed class S7MemoryScanRequest
 
     public S7MemoryScanRequest() => ApplyStandard();
 
-    /// <summary>S7-300 defaults: a handful of requests, seconds through an MPI gateway.</summary>
+    /// <summary>S7-300 defaults: 22 requests against the test fake (3 DBs found); not yet timed through a gateway.</summary>
     public void ApplyStandard() =>
         (DbFirst, DbLast, DbBytes, MerkerFirst, MerkerLast, InputFirst, InputLast, OutputFirst, OutputLast) =
         (1, 100, 64, 0, 255, 0, 127, 0, 127);
 
-    /// <summary>Wider sweep: about a minute through an MPI gateway.</summary>
+    /// <summary>Wider sweep: 65 requests against the same fake, about 3 times the standard scan.</summary>
     public void ApplyWide() =>
         (DbFirst, DbLast, DbBytes, MerkerFirst, MerkerLast, InputFirst, InputLast, OutputFirst, OutputLast) =
         (1, 500, 128, 0, 1023, 0, 127, 0, 127);

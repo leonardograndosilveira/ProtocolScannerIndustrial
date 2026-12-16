@@ -23,6 +23,8 @@ public sealed class FakeS7Plc
     public ushort? AcceptedTsap { get; init; }
     /// <summary>The Read Var request with this 1-based number gets no reply (a lost frame).</summary>
     public int? SilentRequest { get; init; }
+    /// <summary>From this 1-based Read Var request on, nothing is answered (the CPU went away).</summary>
+    public int? SilentFrom { get; init; }
     public Action<int>? OnRequest { get; set; }
 
     public int Requests => _requests;
@@ -51,7 +53,7 @@ public sealed class FakeS7Plc
             {
                 var number = Interlocked.Increment(ref _requests);
                 OnRequest?.Invoke(number);
-                if (number != SilentRequest)
+                if (number != SilentRequest && !(number >= SilentFrom))
                 {
                     await stream.WriteAsync(ReadVar(frame), ct);
                 }
