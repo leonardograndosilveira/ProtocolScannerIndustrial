@@ -146,7 +146,8 @@ label span {
     letter-spacing: 0.06em;
 }
 
-input {
+input,
+select {
     width: 100%;
     border: 1px solid rgba(143, 166, 155, 0.3);
     background: #121417;
@@ -156,7 +157,8 @@ input {
     font-size: 14px;
 }
 
-input:focus {
+input:focus,
+select:focus {
     outline: none;
     border-color: rgba(0, 255, 65, 0.6);
     box-shadow: 0 0 0 1px rgba(0, 255, 65, 0.4);
@@ -283,6 +285,44 @@ thead th {
     padding: 3px 10px;
     font-size: 11px;
     font-weight: 700;
+}
+
+.tag-muted {
+    display: inline-block;
+    color: var(--text);
+    background: rgba(143, 166, 155, 0.25);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.station-sweep h2 {
+    margin: 6px 0 14px;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 22px;
+}
+
+.sweep-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.btn-stop {
+    border: 1px solid #ff8a8a;
+    background: transparent;
+    color: #ff8a8a;
+    padding: 9px 16px;
+    border-radius: 6px;
+    text-transform: uppercase;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.sweep-summary {
+    margin: 14px 0 8px;
 }
 
 .pair {

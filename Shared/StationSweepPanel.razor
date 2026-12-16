@@ -1,0 +1,162 @@
+@implements IDisposable
+@inject StationSweepService Sweeper
+
+<section class="station-sweep glass-panel">
+    <div>
+        <p class="small-title">STATION_SWEEP</p>
+        <h2>Find which station addresses answer behind one IP.</h2>
+    </div>
+
+    <div class="scan-grid">
+        <label>
+            <span>Device IP</span>
+            <input @bind="request.Host" placeholder="192.168.1.10" />
+        </label>
+        <label>
+            <span>Protocol</span>
+            <select value="@request.Protocol" @onchange="ChangeProtocol">
+                <option value="@StationProtocol.Modbus">Modbus unit (:502)</option>
+                <option value="@StationProtocol.S7">S7 slot (:102)</option>
+            </select>
+        </label>
+        <label>
+            <span>@(IsModbus ? "Unit Id From / To" : "Slot From / To")</span>
+            <span class="pair">
+                <input type="number" min="@MinStation" max="@MaxStation" @bind="request.FirstStation" />
+                <input type="number" min="@MinStation" max="@MaxStation" @bind="request.LastStation" />
+            </span>
+        </label>
+        @if (IsModbus)
+        {
+            <label>
+                <span>Holding Register Read</span>
+                <input type="number" min="0" max="65535" @bind="request.ModbusRegister" />
+            </label>
+        }
+        else
+        {
+            <label>
+                <span>S7 Rack</span>
+                <input type="number" min="0" max="7" @bind="request.S7Rack" />
+            </label>
+        }
+        <label>
+            <span>Connect / Reply Timeout (ms)</span>
+            <span class="pair">
+                <input type="number" min="100" max="5000" title="Connect timeout" @bind="request.ConnectTimeoutMs" />
+                <input type="number" min="100" max="10000" title="Reply timeout per station" @bind="request.ReplyTimeoutMs" />
+            </span>
+        </label>
+    </div>
+
+    @if (error is not null)
+    {
+        <p class="scan-error">@error</p>
+    }
+
+    <div class="sweep-actions">
+        <button class="btn-primary" disabled="@isRunning" @onclick="RunAsync">
+            @(isRunning ? $"Sweeping... {results.Count}/{StationCount}" : "Start Sweep")
+        </button>
+        @if (isRunning)
+        {
+            <button class="btn-stop" @onclick="Stop">Stop</button>
+        }
+        <span class="muted">One station at a time, read-only. Worst case @StationSweepService.WorstCase(request).TotalSeconds.ToString("F0") s.</span>
+    </div>
+
+    @if (results.Count > 0)
+    {
+        <p class="sweep-summary">@StationSweepService.Summarize(results)@(wasStopped ? " (stopped early)" : "")</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Station</th>
+                        <th>Status</th>
+                        <th>Value</th>
+                        <th>Detail</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var result in results)
+                    {
+                        <tr>
+                            <td>@result.Station</td>
+                            <td><span class="@StatusClass(result.Status)">@result.Status</span></td>
+                            <td>@result.Value</td>
+                            <td>@result.Detail</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private readonly StationSweepRequest request = new();
+    private readonly List<StationResult> results = new();
+    private CancellationTokenSource? stop;
+    private bool isRunning;
+    private bool wasStopped;
+    private string? error;
+
+    private bool IsModbus => request.Protocol == StationProtocol.Modbus;
+    private int MinStation => IsModbus ? 1 : 0;
+    private int MaxStation => IsModbus ? 247 : 31;
+    private int StationCount => Math.Max(0, request.LastStation - request.FirstStation + 1);
+
+    private void ChangeProtocol(ChangeEventArgs e)
+    {
+        request.Protocol = Enum.Parse<StationProtocol>(e.Value?.ToString() ?? nameof(StationProtocol.Modbus));
+        // Modbus: the first 32 RTU addresses; S7: every slot, which also covers MPI addresses 0..31.
+        (request.FirstStation, request.LastStation) = IsModbus ? (1, 32) : (0, 31);
+    }
+
+    private async Task RunAsync()
+    {
+        stop?.Dispose();
+        stop = new CancellationTokenSource();
+        results.Clear();
+        error = null;
+        wasStopped = false;
+        isRunning = true;
+        try
+        {
+            await foreach (var result in Sweeper.SweepAsync(request, stop.Token))
+            {
+                results.Add(result);
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            wasStopped = true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isRunning = false;
+        }
+    }
+
+    private void Stop() => stop?.Cancel();
+
+    private static string StatusClass(string status) => status switch
+    {
+        StationStatus.Answered => "tag-open",
+        StationStatus.Accepted => "tag-unconfirmed",
+        _ => "tag-muted"
+    };
+
+    public void Dispose()
+    {
+        // Leaving the page must not leave a sweep holding gateway or CPU connections.
+        stop?.Cancel();
+        stop?.Dispose();
+    }
+}

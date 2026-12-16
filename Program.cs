@@ -26,6 +26,11 @@ builder.Services.AddSingleton<IProtocolProbe>(new GeSrtpProbe());
 builder.Services.AddSingleton<IProtocolProbe>(new SiemensS7Probe());
 builder.Services.AddSingleton<IProtocolProbe>(new EtherNetIpProbe());
 builder.Services.AddSingleton<ProtocolScanService>();
+// Overridable (--StationSweep:ModbusPort=1502) for gateways on other ports, and for local
+// testing: binding 502/102 needs root.
+builder.Services.AddSingleton(new StationSweepService(
+    builder.Configuration.GetValue("StationSweep:ModbusPort", 502),
+    builder.Configuration.GetValue("StationSweep:S7Port", 102)));
 
 var app = builder.Build();
 
