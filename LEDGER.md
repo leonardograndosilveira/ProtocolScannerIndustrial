@@ -1,5 +1,12 @@
 # LEDGER
 
+## 2026-12-16 — Latest download links; v0.1.2 released by CD
+
+- **v0.1.2 release:** published by the tag run (test, 4 package jobs, release: all success) and marked Latest. An anonymous download of the `linux-arm` archive passes `sha256sum -c` and extracts an ELF 32-bit ARM binary.
+- **Latest links:** archives are now named without the version (`ProtocolScannerIndustrial-linux-arm.tar.gz`), so `releases/latest/download/<name>` always serves the newest release, and `releases/download/vX.Y.Z/<name>` serves a fixed one. `scripts/package-release.sh` and the workflow use these names. The README has a latest-link table, and its one-liner points at latest, so releases no longer need a README edit.
+- **v0.1.2 backfill:** version-less copies of its four archives (byte-identical) were uploaded beside the versioned ones. `SHA256SUMS.txt` now lists all eight.
+- **Verified:** all four `latest/download` links return 200 (x64 gave one transient 504, then 200). The one-liner URLs for x86_64, aarch64 and armv7l give 200. The arm archive downloaded through latest passes `sha256sum -c`. The script locally outputs `dist/ProtocolScannerIndustrial-linux-arm.tar.gz`, and the notes step for a v0.1.3 tag renders the version-less link.
+
 ## 2026-12-16 — CI/CD with GitHub Actions; version 0.1.2
 
 - **CI:** `.github/workflows/ci-cd.yml` runs on every push to `main` and every PR. It runs `dotnet test` (Release), then builds all four archives in a matrix (linux-x64, linux-arm64, linux-arm, win-x64), kept as artifacts for 7 days.

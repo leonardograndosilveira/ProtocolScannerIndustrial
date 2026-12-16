@@ -1,6 +1,7 @@
 # CI: every push to main and every pull request runs the tests and builds all release
 # archives. CD: pushing a tag vX.Y.Z (matching <Version> in the csproj) publishes those
-# archives plus SHA256SUMS.txt as a GitHub release.
+# archives plus SHA256SUMS.txt as a GitHub release. Archive names carry no version, so
+# releases/latest/download/<name> always serves the newest build of each platform.
 name: CI/CD
 
 on:
@@ -53,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.rid }}
-          path: dist/ProtocolScannerIndustrial-*-${{ matrix.rid }}.*
+          path: dist/ProtocolScannerIndustrial-${{ matrix.rid }}.*
           if-no-files-found: error
           retention-days: 7
 
@@ -78,17 +79,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
           url="https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME"
+          latest="https://github.com/$GH_REPO/releases/latest/download"
           cat > notes.md <<NOTES
           Self-contained builds, no .NET install needed. Check downloads against \`SHA256SUMS.txt\`.
 
           **Raspberry Pi or Linux, one line over SSH** (picks x64, arm64 or 32-bit arm):
 
           \`\`\`bash
-          A=\$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/;s/armv7l/arm/') && mkdir -p ~/ProtocolScannerIndustrial && curl -fL "$url/ProtocolScannerIndustrial-$version-linux-\$A.tar.gz" | tar -xz -C ~/ProtocolScannerIndustrial && ~/ProtocolScannerIndustrial/ProtocolScannerIndustrial-linux-\$A/ProtocolScannerIndustrial --urls http://0.0.0.0:5000 --no-browser
+          A=\$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/;s/armv7l/arm/') && mkdir -p ~/ProtocolScannerIndustrial && curl -fL "$url/ProtocolScannerIndustrial-linux-\$A.tar.gz" | tar -xz -C ~/ProtocolScannerIndustrial && ~/ProtocolScannerIndustrial/ProtocolScannerIndustrial-linux-\$A/ProtocolScannerIndustrial --urls http://0.0.0.0:5000 --no-browser
           \`\`\`
 
           Then open \`http://<pi-ip>:5000\` from another PC. armv6 boards (Pi Zero/1) are not supported by .NET 8.
+
+          **Always the newest release:** replace \`$url\` with \`$latest\` in any link, e.g. $latest/ProtocolScannerIndustrial-linux-arm.tar.gz
           NOTES
           gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
