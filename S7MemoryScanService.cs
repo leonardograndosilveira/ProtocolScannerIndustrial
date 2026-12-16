@@ -19,11 +19,12 @@ public sealed class S7MemoryScanService(int s7Port = 102)
     /// Throws for a bad request or when the CPU cannot be reached. Once connected, a later
     /// failure or a Stop returns the bytes read so far, with the reason in the notes.
     /// </summary>
-    public async Task<S7MemorySnapshot> ScanAsync(S7MemoryScanRequest request, CancellationToken cancellationToken = default)
+    public async Task<S7MemorySnapshot> ScanAsync(
+        S7MemoryScanRequest request, CancellationToken cancellationToken = default, IProgress<int>? requestsSent = null)
     {
         Validate(request);
         var clock = Stopwatch.StartNew();
-        using var session = await OpenAsync(request, cancellationToken);
+        using var session = await OpenAsync(request, requestsSent, cancellationToken);
         var scan = new ScanState();
         await RunAsync(scan, async () =>
         {
@@ -35,11 +36,12 @@ public sealed class S7MemoryScanService(int s7Port = 102)
 
     /// <summary>Reads the same blocks as <paramref name="previous"/> again, for change detection.</summary>
     public async Task<S7MemorySnapshot> ReadAgainAsync(
-        S7MemoryScanRequest request, S7MemorySnapshot previous, CancellationToken cancellationToken = default)
+        S7MemoryScanRequest request, S7MemorySnapshot previous, CancellationToken cancellationToken = default,
+        IProgress<int>? requestsSent = null)
     {
         Validate(request);
         var clock = Stopwatch.StartNew();
-        using var session = await OpenAsync(request, cancellationToken);
+        using var session = await OpenAsync(request, requestsSent, cancellationToken);
         var scan = new ScanState { DbsAbsent = previous.DbsAbsent };
         scan.DbsFound.AddRange(previous.DbsFound);
         var items = previous.Blocks.Where(b => b.Data.Length > 0)
@@ -48,9 +50,11 @@ public sealed class S7MemoryScanService(int s7Port = 102)
         return scan.ToSnapshot(session, clock.Elapsed);
     }
 
-    private Task<S7ReadSession> OpenAsync(S7MemoryScanRequest request, CancellationToken cancellationToken) =>
+    private Task<S7ReadSession> OpenAsync(
+        S7MemoryScanRequest request, IProgress<int>? requestsSent, CancellationToken cancellationToken) =>
         S7ReadSession.OpenAsync(StationSweepService.ValidateHost(request.Host), s7Port, request.Tsap,
-            Math.Clamp(request.ConnectTimeoutMs, 100, 5000), Math.Clamp(request.ReplyTimeoutMs, 200, 30000), cancellationToken);
+            Math.Clamp(request.ConnectTimeoutMs, 100, 5000), Math.Clamp(request.ReplyTimeoutMs, 200, 30000),
+            requestsSent, cancellationToken);
 
     private static async Task RunAsync(ScanState scan, Func<Task> work, CancellationToken cancellationToken)
     {
@@ -92,8 +96,7 @@ public sealed class S7MemoryScanService(int s7Port = 102)
     {
         var probes = Enumerable.Range(r.DbFirst, r.DbLast - r.DbFirst + 1)
             .Select(db => new S7ReadItem(S7Area.DataBlock, db, 0, 1)).ToList();
-        var results = await session.ReadAsync(probes, ct);
-        foreach (var (item, result) in probes.Zip(results))
+        await foreach (var (item, result) in session.ReadAsync(probes, ct))
         {
             switch (result.ReturnCode)
             {
@@ -108,9 +111,11 @@ public sealed class S7MemoryScanService(int s7Port = 102)
     private static List<S7ReadItem> PlanItems(S7MemoryScanRequest r, IEnumerable<int> dbs, int pduSize)
     {
         var max = S7ReadVar.MaxItemBytes(pduSize);
+        // DB chunks start on multiples of 4 so a DWORD (REAL) never straddles two chunks.
+        var dbMax = max & ~3;
         return
         [
-            .. dbs.SelectMany(db => Chunks(S7Area.DataBlock, db, 0, r.DbBytes, max)),
+            .. dbs.SelectMany(db => Chunks(S7Area.DataBlock, db, 0, r.DbBytes, dbMax)),
             .. Chunks(S7Area.Merkers, 0, r.MerkerFirst, r.MerkerLast - r.MerkerFirst + 1, max),
             .. Chunks(S7Area.Inputs, 0, r.InputFirst, r.InputLast - r.InputFirst + 1, max),
             .. Chunks(S7Area.Outputs, 0, r.OutputFirst, r.OutputLast - r.OutputFirst + 1, max)
@@ -128,31 +133,56 @@ public sealed class S7MemoryScanService(int s7Port = 102)
     private static async Task ReadBlocksAsync(
         S7ReadSession session, List<S7ReadItem> items, ScanState scan, CancellationToken ct)
     {
-        var results = await session.ReadAsync(items, ct);
-        foreach (var (item, result) in items.Zip(results))
+        // Once a DB or area ends (0x05), its later chunks are past the end too: skip the search.
+        var ended = new Dictionary<(S7Area, int), (int First, int Last)?>();
+        try
         {
-            if (result.IsOk)
+            await foreach (var (item, result) in session.ReadAsync(items, ct))
             {
-                scan.Blocks.Add(new S7MemoryBlock(item.Area, item.Db, item.Start, result.Data));
-                continue;
+                var key = (item.Area, item.Db);
+                if (result.IsOk)
+                {
+                    scan.Blocks.Add(new S7MemoryBlock(item.Area, item.Db, item.Start, result.Data));
+                }
+                else if (result.ReturnCode != S7ReadVar.InvalidAddress)
+                {
+                    scan.Notes.Add($"{Label(item)}: {S7ReadVar.Describe(result.ReturnCode)}");
+                }
+                else if (ended.TryGetValue(key, out var skipped))
+                {
+                    var last = item.Start + item.Length - 1;
+                    ended[key] = (skipped?.First ?? item.Start, last);
+                }
+                else
+                {
+                    ended[key] = null;
+                    await AddPrefixAsync(session, item, scan, ct);
+                }
             }
-
-            if (result.ReturnCode != S7ReadVar.InvalidAddress)
-            {
-                scan.Notes.Add($"{Label(item)}: {S7ReadVar.Describe(result.ReturnCode)}");
-                continue;
-            }
-
-            var data = await ReadLongestPrefixAsync(session, item, ct);
-            if (data.Length == 0)
-            {
-                scan.Notes.Add($"{Label(item)}: invalid address, nothing readable");
-                continue;
-            }
-
-            scan.Blocks.Add(new S7MemoryBlock(item.Area, item.Db, item.Start, data,
-                $"first {data.Length} of {item.Length} bytes readable"));
         }
+        finally
+        {
+            foreach (var ((area, db), range) in ended)
+            {
+                if (range is { } r)
+                {
+                    scan.Notes.Add($"{Label(new S7ReadItem(area, db, r.First, r.Last - r.First + 1))}: past the readable end, skipped");
+                }
+            }
+        }
+    }
+
+    private static async Task AddPrefixAsync(S7ReadSession session, S7ReadItem item, ScanState scan, CancellationToken ct)
+    {
+        var data = await ReadLongestPrefixAsync(session, item, ct);
+        if (data.Length == 0)
+        {
+            scan.Notes.Add($"{Label(item)}: invalid address, nothing readable");
+            return;
+        }
+
+        scan.Blocks.Add(new S7MemoryBlock(item.Area, item.Db, item.Start, data,
+            $"first {data.Length} of {item.Length} bytes readable"));
     }
 
     /// <summary>Binary search for the longest readable prefix; about log2(length) single-item reads.</summary>
@@ -162,7 +192,7 @@ public sealed class S7MemoryScanService(int s7Port = 102)
         while (failing - readable > 1)
         {
             var length = (readable + failing) / 2;
-            var result = (await session.ReadAsync([item with { Length = length }], ct))[0];
+            var result = await session.ReadOneAsync(item with { Length = length }, ct);
             if (result.IsOk)
             {
                 (readable, best) = (length, result.Data);

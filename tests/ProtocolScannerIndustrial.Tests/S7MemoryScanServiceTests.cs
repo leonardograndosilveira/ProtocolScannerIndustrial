@@ -8,9 +8,12 @@ public sealed class S7MemoryScanServiceTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>DB1 64 B (DBW0 = 100, DBD4 = 25.0), DB10 40 B (DBW16 = 2620), DB20 10 B, plus M, I and Q bits.</summary>
-    private static FakeS7Plc Plant(int pduSize = 240, ushort? acceptedTsap = null, int? silentRequest = null)
+    private static FakeS7Plc Plant(int pduSize = 240, ushort? acceptedTsap = null, int? silentRequest = null, int? silentFrom = null)
     {
-        var plc = new FakeS7Plc { PduSize = pduSize, AcceptedTsap = acceptedTsap, SilentRequest = silentRequest };
+        var plc = new FakeS7Plc
+        {
+            PduSize = pduSize, AcceptedTsap = acceptedTsap, SilentRequest = silentRequest, SilentFrom = silentFrom
+        };
         plc.Dbs[1] = new byte[64];
         BinaryPrimitives.WriteInt16BigEndian(plc.Dbs[1], 100);
         BinaryPrimitives.WriteSingleBigEndian(plc.Dbs[1].AsSpan(4), 25.0f);
@@ -53,6 +56,7 @@ public sealed class S7MemoryScanServiceTests
         var snapshot = await ScanAsync(plc, Request());
 
         Assert.Empty(plc.Violations);
+        Assert.Equal(plc.Requests, snapshot.Requests);
         Assert.InRange(plc.MaxJobLength, 1, pduSize);
         Assert.InRange(plc.MaxReplyLength, 1, pduSize);
         Assert.Equal([1, 10, 20], snapshot.DbsFound);
@@ -149,6 +153,66 @@ public sealed class S7MemoryScanServiceTests
 
         Assert.Contains(snapshot.Notes, n => n.StartsWith("Stopped before the end"));
         Assert.Equal([1, 10, 20], snapshot.DbsFound);
+    }
+
+    [Fact]
+    public async Task Stop_during_pass_two_keeps_the_values_already_read()
+    {
+        // PDU 120: requests 1-4 find the DBs, 5 reads DB1, 6 gets 0x05 for DB10, 7 starts its search.
+        var plc = Plant(pduSize: 120);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        plc.OnRequest = number =>
+        {
+            if (number == 7)
+            {
+                stop.Cancel();
+            }
+        };
+
+        var snapshot = await ScanAsync(plc, Request(), stop.Token);
+
+        Assert.Contains(snapshot.Notes, n => n.StartsWith("Stopped before the end"));
+        Assert.Equal("100", Rows(snapshot)["DB1.DBW0"].Integer);
+    }
+
+    [Fact]
+    public async Task Cpu_that_stops_answering_keeps_the_values_already_read()
+    {
+        var snapshot = await ScanAsync(Plant(pduSize: 120, silentFrom: 6), Request());
+
+        Assert.Contains(snapshot.Notes, n => n.StartsWith("Stopped early: No Read Var reply"));
+        Assert.Equal("100", Rows(snapshot)["DB1.DBW0"].Integer);
+    }
+
+    [Fact]
+    public async Task Long_db_chunks_stay_dword_aligned()
+    {
+        // PDU 240 allows 222-byte items; DB chunks must split at 220 so DBD220 stays whole.
+        var plc = Plant();
+        plc.Dbs[1] = new byte[300];
+        BinaryPrimitives.WriteSingleBigEndian(plc.Dbs[1].AsSpan(220), 12.5f);
+        BinaryPrimitives.WriteSingleBigEndian(plc.Dbs[1].AsSpan(224), -3.25f);
+        var request = Request();
+        (request.DbLast, request.DbBytes) = (1, 300);
+
+        var rows = Rows(await ScanAsync(plc, request));
+
+        Assert.Equal("12.5", rows["DB1.DBD220"].RealOrBits);
+        Assert.Equal("-3.25", rows["DB1.DBD224"].RealOrBits);
+        Assert.DoesNotContain("DB1.DBD222", rows.Keys);
+    }
+
+    [Fact]
+    public async Task Chunks_past_the_end_of_an_area_are_skipped_with_one_note()
+    {
+        var request = Request();
+        request.MerkerLast = 1023; // 5 chunks of up to 222 bytes; the fake CPU has 256 merker bytes
+
+        var snapshot = await ScanAsync(Plant(), request);
+
+        var merkerNotes = snapshot.Notes.Where(n => n.StartsWith("MB")).ToList();
+        Assert.Equal(["MB444..1023: past the readable end, skipped"], merkerNotes);
+        Assert.Equal("first 34 of 222 bytes readable", Assert.Single(snapshot.Blocks, b => b.Start == 222).Note);
     }
 
     [Theory]

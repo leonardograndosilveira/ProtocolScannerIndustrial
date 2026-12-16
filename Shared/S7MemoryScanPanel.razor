@@ -46,7 +46,7 @@
 
     <label class="check">
         <input type="checkbox" checked="@wide" @onchange="ToggleWide" />
-        Wide range: DB1 to DB500, 128 bytes each, M0 to M1023 (about a minute through an MPI gateway)
+        Wide range: DB1 to DB500, 128 bytes each, M0 to M1023 (about 3 times the requests; slower through an MPI gateway)
     </label>
 
     @if (error is not null)
@@ -56,7 +56,7 @@
 
     <div class="sweep-actions">
         <button class="btn-primary" disabled="@isRunning" @onclick="() => RunAsync(again: false)">
-            @(isRunning ? "Reading..." : "Start Scan")
+            @(isRunning ? $"Reading... {requestsSent} requests" : "Start Scan")
         </button>
         @if (snapshot is not null && !isRunning)
         {
@@ -143,6 +143,7 @@
     private bool isRunning;
     private bool wide;
     private bool nonZeroOnly = true;
+    private int requestsSent;
     private string? error;
 
     private string CsvName => $"s7-memory-{Host}-{Station.Replace(' ', '-')}.csv";
@@ -153,12 +154,17 @@
     {
         stop?.Dispose();
         stop = new CancellationTokenSource();
-        (request.Host, request.Tsap, error, isRunning) = (Host, Tsap, null, true);
+        (request.Host, request.Tsap, error, isRunning, requestsSent) = (Host, Tsap, null, true, 0);
+        var progress = new Progress<int>(sent =>
+        {
+            requestsSent = sent;
+            _ = InvokeAsync(StateHasChanged);
+        });
         try
         {
             var current = again && snapshot is not null
-                ? await Scanner.ReadAgainAsync(request, snapshot, stop.Token)
-                : await Scanner.ScanAsync(request, stop.Token);
+                ? await Scanner.ReadAgainAsync(request, snapshot, stop.Token, progress)
+                : await Scanner.ScanAsync(request, stop.Token, progress);
             (previous, snapshot) = again ? (snapshot, current) : (null, current);
             RebuildRows();
         }

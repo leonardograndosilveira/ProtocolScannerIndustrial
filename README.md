@@ -46,7 +46,7 @@ Each ANSWERED S7 row in the station sweep has a **Read memory** button (S7 only;
 | Merkers | MB0 to MB255 | MB0 to MB1023 |
 | Inputs, outputs | IB0 to IB127, QB0 to QB127 | same |
 
-The PLC sends bytes, not types, so each row gives readings of the same bytes. I, Q and M rows are bytes with their set bits (`I0.3`). DB rows are words at even offsets (`DB1.DBW0`, as INT). A 4-byte-aligned DWORD that reads as a plausible REAL (normal, 0.001 to 10^7) becomes one `DBD` row. **Non-zero only** hides zero rows, and **Export CSV** saves every row with its raw hex. Through an MPI-to-Ethernet gateway (187.5 kbit/s) the standard ranges take a few seconds and the wide ones about a minute; keep the reply timeout near 2000 ms there.
+The PLC sends bytes, not types, so each row gives readings of the same bytes. I, Q and M rows are bytes with their set bits (`I0.3`). DB rows are words at even offsets (`DB1.DBW0`, as INT). A 4-byte-aligned DWORD that reads as a plausible REAL (normal, 0.001 to 10^7) becomes one `DBD` row. **Non-zero only** hides zero rows, and **Export CSV** saves every row with its raw hex. Against the test fake CPU (3 DBs) the standard ranges took 22 requests and the wide ones 65; the time per request through an MPI-to-Ethernet gateway (187.5 kbit/s) is not measured yet. Keep the reply timeout near 2000 ms there. The panel counts requests while it reads, and Stop keeps every value read so far.
 
 ## Download and run
 

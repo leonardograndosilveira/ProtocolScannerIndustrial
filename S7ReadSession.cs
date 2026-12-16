@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using ProtocolScannerIndustrial.Probes;
 
 namespace ProtocolScannerIndustrial;
@@ -13,10 +14,12 @@ internal sealed class S7ReadSession : IDisposable
     private readonly string _endpoint;
     private readonly ushort _tsap;
     private readonly int _replyTimeoutMs;
+    private readonly IProgress<int>? _progress;
     private ushort _nextRef;
 
-    private S7ReadSession(string host, int port, ushort tsap, int connectTimeoutMs, int replyTimeoutMs)
+    private S7ReadSession(string host, int port, ushort tsap, int connectTimeoutMs, int replyTimeoutMs, IProgress<int>? progress)
     {
+        _progress = progress;
         _connection = new TcpProbeConnection(host, port, connectTimeoutMs);
         _endpoint = $"{host}:{port}";
         _tsap = tsap;
@@ -28,9 +31,10 @@ internal sealed class S7ReadSession : IDisposable
     public int Requests { get; private set; }
 
     public static async Task<S7ReadSession> OpenAsync(
-        string host, int port, ushort tsap, int connectTimeoutMs, int replyTimeoutMs, CancellationToken cancellationToken)
+        string host, int port, ushort tsap, int connectTimeoutMs, int replyTimeoutMs, IProgress<int>? progress,
+        CancellationToken cancellationToken)
     {
-        var session = new S7ReadSession(host, port, tsap, connectTimeoutMs, replyTimeoutMs);
+        var session = new S7ReadSession(host, port, tsap, connectTimeoutMs, replyTimeoutMs, progress);
         try
         {
             await session.ConnectAsync(cancellationToken);
@@ -43,17 +47,25 @@ internal sealed class S7ReadSession : IDisposable
         }
     }
 
-    /// <summary>Reads <paramref name="items"/> in as few PDU-sized requests as fit; results keep their order.</summary>
-    public async Task<IReadOnlyList<S7ItemResult>> ReadAsync(IReadOnlyList<S7ReadItem> items, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads <paramref name="items"/> in as few PDU-sized requests as fit and yields each
+    /// item's result as its request returns, so a Stop or error keeps what came before.
+    /// </summary>
+    public async IAsyncEnumerable<(S7ReadItem Item, S7ItemResult Result)> ReadAsync(
+        IReadOnlyList<S7ReadItem> items, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var results = new List<S7ItemResult>(items.Count);
         foreach (var batch in S7ReadVar.Pack(items, PduSize))
         {
-            results.AddRange(await ReadBatchAsync(batch, cancellationToken));
+            var results = await ReadBatchAsync(batch, cancellationToken);
+            foreach (var pair in batch.Zip(results))
+            {
+                yield return pair;
+            }
         }
-
-        return results;
     }
+
+    public async Task<S7ItemResult> ReadOneAsync(S7ReadItem item, CancellationToken cancellationToken) =>
+        (await ReadBatchAsync([item], cancellationToken))[0];
 
     private async Task<IReadOnlyList<S7ItemResult>> ReadBatchAsync(List<S7ReadItem> batch, CancellationToken cancellationToken)
     {
@@ -72,7 +84,9 @@ internal sealed class S7ReadSession : IDisposable
     private async Task<IReadOnlyList<S7ItemResult>> ExchangeAsync(List<S7ReadItem> batch, CancellationToken cancellationToken)
     {
         var pduRef = ++_nextRef;
+        // Not ?.Report(++Requests): a null-conditional call skips its argument, and the count with it.
         Requests++;
+        _progress?.Report(Requests);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_replyTimeoutMs);
         try
