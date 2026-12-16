@@ -63,7 +63,7 @@ public sealed class StationSweepService(int modbusPort = 502, int s7Port = 102)
 
     private static int ReplyTimeout(StationSweepRequest request) => Math.Clamp(request.ReplyTimeoutMs, 100, 10000);
 
-    private static string ValidateHost(string host)
+    internal static string ValidateHost(string host)
     {
         var trimmed = host.Trim();
         // IPAddress.TryParse accepts "192.168.1" as 192.168.0.1, so require four octets.
@@ -190,7 +190,7 @@ public sealed class StationSweepService(int modbusPort = 502, int s7Port = 102)
         {
             null => new(station, StationStatus.Accepted, $"COTP accepted TSAP {tsap:X4}, then S7 setup failed: {setupFailure}"),
             { IsConfirmed: false } => new(station, StationStatus.Accepted, $"COTP accepted TSAP {tsap:X4}; {result.Detail}"),
-            _ => new(station, StationStatus.Answered, result.Detail, result.Signals.FirstOrDefault()?.Value)
+            _ => new(station, StationStatus.Answered, result.Detail, result.Signals.FirstOrDefault()?.Value, tsap)
         };
     }
 

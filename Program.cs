@@ -31,6 +31,7 @@ builder.Services.AddSingleton<ProtocolScanService>();
 builder.Services.AddSingleton(new StationSweepService(
     builder.Configuration.GetValue("StationSweep:ModbusPort", 502),
     builder.Configuration.GetValue("StationSweep:S7Port", 102)));
+builder.Services.AddSingleton(new S7MemoryScanService(builder.Configuration.GetValue("StationSweep:S7Port", 102)));
 
 var app = builder.Build();
 

@@ -1,5 +1,14 @@
 # LEDGER
 
+## 2026-12-16 — S7 memory scan from the station sweep
+
+- **What:** a **Read memory** button on ANSWERED S7 sweep rows opens `Shared/S7MemoryScanPanel.razor`. Scope agreed with the owner on a mockup: a value list (address, hex, INT, REAL or bits), Read Again for changed values, standard ranges with a Wide checkbox, and CSV export.
+- **Protocol:** `Probes/S7ReadVar.cs` builds and parses Read Var (0x04) only. The layout and return codes (0xFF ok, 0x0A object does not exist, 0x05 invalid address, 0x03 access not allowed), bit-length transport sizes and fill bytes were checked against Wireshark's `epan/dissectors/packet-s7comm.c/.h` (master). Requests are packed so that both job and reply fit the negotiated PDU (three 64-byte items per request at PDU 240).
+- **Scan:** `S7MemoryScanService` runs two passes. Pass 1 probes one byte per DB; pass 2 reads the DBs found plus M, I and Q. An item that gets 0x05 is retried at halved lengths for its readable prefix. `S7ReadSession` keeps one connection, gives each request its own PDU reference (checked in the reply), and reconnects and retries once after a timeout. Stop or a mid-scan error returns what was read, with a note. `SiemensS7Probe` now exposes `SetupAsync` (negotiated PDU) and `ExchangeTpktAsync`.
+- **Report:** `S7MemoryReport` is a pure rule: I/Q/M per byte with bits, DB words at even offsets, and a plausible-REAL DWORD as one DBD row. Changes are compared on raw bytes.
+- **Verified:** `dotnet test` → 76 passed, 0 failed (24 new). `FakeS7Plc` enforces the PDU for job and reply, DB and area lengths, fill bytes, and 0x03/0x0A/0x05; any other S7 function is a violation, which proves the scan read-only. In the browser at :5077, a scratch Python S7-300 on :10102 (TSAP 0103 only) was found by the sweep (1 answered, 5 refused). Read memory gave 3 of 100 DBs, 7 rows and short-DB notes in 22 requests. Read Again tagged the changing word, the Wide checkbox set DB1–500/128 B/M0–1023, and the wide scan took 86 requests with clean notes past MB255.
+- **Not verified:** a real CPU or MPI gateway, and tshark/snap7 cross-checks (not installed; the framing was checked against the dissector source only).
+
 ## 2026-12-16 — Latest download links; v0.1.2 released by CD
 
 - **v0.1.2 release:** published by the tag run (test, 4 package jobs, release: all success) and marked Latest. An anonymous download of the `linux-arm` archive passes `sha256sum -c` and extracts an ELF 32-bit ARM binary.

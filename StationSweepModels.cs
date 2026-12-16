@@ -39,4 +39,5 @@ public static class StationStatus
     public const string NoReply = "NO_REPLY";
 }
 
-public sealed record StationResult(string Station, string Status, string Detail, string? Value = null);
+/// <summary><see cref="Tsap"/> is set on answered S7 slots, so a memory scan can connect to them.</summary>
+public sealed record StationResult(string Station, string Status, string Detail, string? Value = null, ushort? Tsap = null);

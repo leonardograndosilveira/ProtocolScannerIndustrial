@@ -1,0 +1,203 @@
+@implements IDisposable
+@inject S7MemoryScanService Scanner
+
+<div class="memory-scan">
+    <p class="small-title">MEMORY_SCAN</p>
+    <h3>@Host, @Station (TSAP @Tsap.ToString("X4"))</h3>
+
+    <div class="scan-grid">
+        <label>
+            <span>DB From / To</span>
+            <span class="pair">
+                <input type="number" min="1" max="65535" @bind="request.DbFirst" />
+                <input type="number" min="1" max="65535" @bind="request.DbLast" />
+            </span>
+        </label>
+        <label>
+            <span>Bytes per DB</span>
+            <input type="number" min="1" max="8192" @bind="request.DbBytes" />
+        </label>
+        <label>
+            <span>Merker Bytes (M)</span>
+            <span class="pair">
+                <input type="number" min="0" max="65535" @bind="request.MerkerFirst" />
+                <input type="number" min="0" max="65535" @bind="request.MerkerLast" />
+            </span>
+        </label>
+        <label>
+            <span>Reply Timeout (ms)</span>
+            <input type="number" min="200" max="30000" @bind="request.ReplyTimeoutMs" />
+        </label>
+        <label>
+            <span>Input Bytes (I)</span>
+            <span class="pair">
+                <input type="number" min="0" max="65535" @bind="request.InputFirst" />
+                <input type="number" min="0" max="65535" @bind="request.InputLast" />
+            </span>
+        </label>
+        <label>
+            <span>Output Bytes (Q)</span>
+            <span class="pair">
+                <input type="number" min="0" max="65535" @bind="request.OutputFirst" />
+                <input type="number" min="0" max="65535" @bind="request.OutputLast" />
+            </span>
+        </label>
+    </div>
+
+    <label class="check">
+        <input type="checkbox" checked="@wide" @onchange="ToggleWide" />
+        Wide range: DB1 to DB500, 128 bytes each, M0 to M1023 (about a minute through an MPI gateway)
+    </label>
+
+    @if (error is not null)
+    {
+        <p class="scan-error">@error</p>
+    }
+
+    <div class="sweep-actions">
+        <button class="btn-primary" disabled="@isRunning" @onclick="() => RunAsync(again: false)">
+            @(isRunning ? "Reading..." : "Start Scan")
+        </button>
+        @if (snapshot is not null && !isRunning)
+        {
+            <button class="btn-small" @onclick="() => RunAsync(again: true)">Read Again</button>
+            <a class="btn-small" href="@CsvHref" download="@CsvName">Export CSV</a>
+        }
+        @if (isRunning)
+        {
+            <button class="btn-stop" @onclick="() => stop?.Cancel()">Stop</button>
+        }
+        <label class="check inline">
+            <input type="checkbox" checked="@nonZeroOnly" @onchange="ToggleNonZero" /> Non-zero only
+        </label>
+        <span class="muted">Read-only (S7 Read Var). Columns are readings of the same bytes; the PLC sends no types.</span>
+    </div>
+
+    @if (snapshot is not null)
+    {
+        <div class="telemetry-row memory-summary">
+            <article class="metric-card">
+                <p>DBs Found</p>
+                <h3>@snapshot.DbsFound.Count of @(snapshot.DbsFound.Count + snapshot.DbsAbsent)</h3>
+                <small class="muted">@string.Join(" ", snapshot.DbsFound.Take(20).Select(db => $"DB{db}"))@(snapshot.DbsFound.Count > 20 ? " ..." : "")</small>
+            </article>
+            <article class="metric-card">
+                <p>Rows Shown</p>
+                <h3>@rows.Count</h3>
+            </article>
+            <article class="metric-card">
+                <p>Changed On Re-read</p>
+                <h3>@(previous is null ? "--" : rows.Count(r => r.Was is not null).ToString())</h3>
+            </article>
+            <article class="metric-card">
+                <p>Requests, Time</p>
+                <h3>@snapshot.Requests, @snapshot.Elapsed.TotalSeconds.ToString("F1") s</h3>
+                <small class="muted">PDU @snapshot.PduSize</small>
+            </article>
+        </div>
+
+        @foreach (var note in snapshot.Notes.Concat(snapshot.Blocks.Where(b => b.Note is not null).Select(b => $"{Label(b)}: {b.Note}")))
+        {
+            <p class="muted memory-note">@note</p>
+        }
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Address</th><th>Hex</th><th>INT</th><th>REAL / Bits</th><th>Re-read</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows.Take(MaxRows))
+                    {
+                        <tr>
+                            <td class="mono">@row.Address</td>
+                            <td class="mono">@row.Hex</td>
+                            <td>@row.Integer</td>
+                            <td>@row.RealOrBits</td>
+                            <td>@if (row.Was is not null) { <span class="tag-changed">changed, was @row.Was</span> }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (rows.Count > MaxRows)
+        {
+            <p class="muted">Showing the first @MaxRows of @rows.Count rows; Export CSV has all of them.</p>
+        }
+    }
+</div>
+
+@code {
+    // Keeps the Blazor circuit responsive on wide scans with "non-zero only" off.
+    private const int MaxRows = 2000;
+
+    [Parameter, EditorRequired] public string Host { get; set; } = "";
+    [Parameter, EditorRequired] public ushort Tsap { get; set; }
+    [Parameter, EditorRequired] public string Station { get; set; } = "";
+
+    private readonly S7MemoryScanRequest request = new();
+    private S7MemorySnapshot? snapshot;
+    private S7MemorySnapshot? previous;
+    private IReadOnlyList<S7ValueRow> rows = [];
+    private CancellationTokenSource? stop;
+    private bool isRunning;
+    private bool wide;
+    private bool nonZeroOnly = true;
+    private string? error;
+
+    private string CsvName => $"s7-memory-{Host}-{Station.Replace(' ', '-')}.csv";
+
+    private string CsvHref => "data:text/csv;charset=utf-8," + Uri.EscapeDataString(S7MemoryReport.ToCsv(rows));
+
+    private async Task RunAsync(bool again)
+    {
+        stop?.Dispose();
+        stop = new CancellationTokenSource();
+        (request.Host, request.Tsap, error, isRunning) = (Host, Tsap, null, true);
+        try
+        {
+            var current = again && snapshot is not null
+                ? await Scanner.ReadAgainAsync(request, snapshot, stop.Token)
+                : await Scanner.ScanAsync(request, stop.Token);
+            (previous, snapshot) = again ? (snapshot, current) : (null, current);
+            RebuildRows();
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or TimeoutException)
+        {
+            error = ex.Message;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            error = "Stopped before the CPU connection was ready.";
+        }
+        finally
+        {
+            isRunning = false;
+        }
+    }
+
+    private void ToggleWide(ChangeEventArgs e)
+    {
+        wide = e.Value is true;
+        if (wide) request.ApplyWide(); else request.ApplyStandard();
+    }
+
+    private void ToggleNonZero(ChangeEventArgs e)
+    {
+        nonZeroOnly = e.Value is true;
+        RebuildRows();
+    }
+
+    private void RebuildRows() =>
+        rows = snapshot is null ? [] : S7MemoryReport.Build(snapshot, previous, nonZeroOnly);
+
+    private static string Label(S7MemoryBlock block) =>
+        S7MemoryScanService.Label(new Probes.S7ReadItem(block.Area, block.Db, block.Start, block.Data.Length));
+
+    public void Dispose()
+    {
+        // Closing the panel or leaving the page must not keep a CPU connection open.
+        stop?.Cancel();
+        stop?.Dispose();
+    }
+}
